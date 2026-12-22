@@ -2,7 +2,13 @@
 
 Each is given to Sepher as written. After each one its time, cost, questions and failures go in `LOG.md`, the failed ones too.
 
-1. **Connector and first tool.** A connector starts one tool on a folder with a request, answers questions with "Use your best judgment and continue", stops at the time limit and hands back the changed folder. The first is plain Claude Code. Done when: a stand-in tool finishes, asks, hangs and crashes in tests, and each gives the right record.
+1. **Connector and first tool.** One function, `runTool` in `runner/run-tool.mjs`, gives one job to one tool and returns the record of the run.
+   - It takes the connector, the job folder, the request, the time limit and the environment for the tool. The caller gives the environment, so a key never comes from the connector.
+   - It answers each question of the tool with "Use your best judgment and continue", at most 10 times, and counts them.
+   - At the time limit it ends the tool and every program the tool started.
+   - The record says how the run ended (finished, time limit, too many questions, crashed), its start, end and minutes, the questions asked, the tool's version, and the end of its output. The changed job folder stays as the tool left it.
+   - A connector is one small file in `runner/connectors/` that says only how to start its tool, how to answer it and how to read its version. The first is `claude-code.mjs`, the installed Claude Code with its settings as shipped.
+   - Done when: a stand-in tool that finishes, asks twice, never stops asking, hangs with a child program, and crashes gives the right record for each in tests; the Claude Code connector is tested with a stand-in `claude` program; `npm test` passes.
 2. **Cost meter.** A small local server between the tool and the model maker. It holds the real key so the tool never sees it, counts tokens by kind for every request, and refuses requests past the run's money stop. Done when: tests against a stand-in server show the count, the stop, and no key in any log or file.
 3. **Grader.** Runs the hidden tests and the old tests in a clean copy, refuses a change that weakens a test, and asks a reviewer who is not told the tool. Done when: planted changes that cheat, break an old test, or only look right are each refused with the reason.
 4. **Job collector.** Turns a merged open source change into a job: request, start folder with no later history, hidden tests, size. Done when: a job from a local sample project fails its hidden tests at the start and passes them with the real change.
