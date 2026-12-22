@@ -7,7 +7,7 @@ const OUTPUT_END = 4000;
 const GRACE_MS = 2000;
 
 function safeWrite(child, text) {
-  if (child.stdin.destroyed || !child.stdin.writable) return;
+  if (!child.stdin.writable) return;
   child.stdin.write(text);
 }
 
@@ -69,7 +69,7 @@ export async function runTool({ connector, folder, request, limitMs, env }) {
     child =startProgram(program, args, { cwd: folder, env });
   } catch (e) {
     crashed = true;
-    output += String(e && e.message ? e.message : e);
+    output += String(e?.message ?? e);
   }
 
   if (child) {
@@ -114,7 +114,7 @@ export async function runTool({ connector, folder, request, limitMs, env }) {
     const closed = new Promise((resolve) => {
       spawned.on('error', (e) => {
         crashed = true;
-        output += String(e && e.message ? e.message : e);
+        output += String(e?.message ?? e);
         resolve();
       });
       spawned.on('close', (code) => {

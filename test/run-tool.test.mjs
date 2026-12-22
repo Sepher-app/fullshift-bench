@@ -97,6 +97,22 @@ test('a tool that hangs with a child is ended at the time limit and the child is
   assert.ok(await waitGone(Number(fs.readFileSync(pidFile, 'utf8'))), 'child still running');
 });
 
+test('time spent reading the version counts against the time limit', async () => {
+  const slowVersion = {
+    ...connector,
+    version: {
+      program: process.execPath,
+      args: ['-e', 'setTimeout(() => console.log("stand-in 9.9"), 1500)'],
+      read: connector.version.read,
+    },
+  };
+  const t0 = Date.now();
+  const { r } = await run('hang with child', { connector: slowVersion, limitMs: 2500 });
+  assert.equal(r.version, '9.9');
+  assert.equal(r.ended, 'time limit');
+  assert.ok(Date.now() - t0 < 4500, 'limit was counted from after the version read');
+});
+
 test('a crashing tool ends crashed and its error message is in the output end', async () => {
   const { r } = await run('crash');
   assert.equal(r.ended, 'crashed');
