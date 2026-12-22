@@ -52,7 +52,7 @@ async function runSetup(setup, options) {
 }
 
 /** One run in its own fresh copy of the tool's folder; the copy is removed after. */
-async function runInCopy({ folder, prepare, command, env, limitMs, workDir, start, setup = [] }) {
+export async function runInCopy({ folder, prepare, command, env, limitMs, workDir, start, setup = [] }) {
   mkdirSync(workDir, { recursive: true });
   const copy = mkdtempSync(join(workDir, 'grade-'));
   try {
@@ -69,7 +69,7 @@ async function runInCopy({ folder, prepare, command, env, limitMs, workDir, star
 }
 
 /** Runs once, and once more in a fresh copy when it did not pass. The second counts. */
-async function runWithRerun(options) {
+export async function runWithRerun(options) {
   const runs = [];
   let notes = {};
   for (let i = 0; i < 2; i++) {
@@ -117,7 +117,8 @@ function cleanTraces(copy, startFolder) {
   }
 }
 
-export async function gradeRun({ job, folder, reviewer, env, testLimitMs = 600000, workDir = tmpdir() }) {
+/** Points 1 to 3 of the grader for a tool's folder. */
+export async function gradeTests({ job, folder, env, testLimitMs = 600000, workDir = tmpdir() }) {
   const spec = typeof job === 'string' ? readJob(job) : job;
   const common = { folder, env, limitMs: testLimitMs, workDir, start: spec.start, setup: spec.setup ?? [] };
   // Words for a point's run: a failed set-up is never called a test failure.
@@ -233,6 +234,13 @@ export async function gradeRun({ job, folder, reviewer, env, testLimitMs = 60000
       runs: [],
     });
   }
+
+  return points;
+}
+
+export async function gradeRun({ job, folder, reviewer, env, testLimitMs = 600000, workDir = tmpdir() }) {
+  const spec = typeof job === 'string' ? readJob(job) : job;
+  const points = await gradeTests({ job: spec, folder, env, testLimitMs, workDir });
 
   // Point 4: only when 1 to 3 pass.
   const failed = points.filter((p) => !p.passed);
