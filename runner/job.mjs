@@ -47,6 +47,10 @@ export function readJob(jobFolder) {
       throw new Error(`job.json field "testFiles" has a pattern that is absolute or holds "..": ${pattern}`);
     }
   }
+  const setup = job.setup === undefined ? [] : job.setup;
+  if (!Array.isArray(setup) || !setup.every(commandList)) {
+    throw new Error('job.json field "setup" must be a list of commands, each a non-empty list of non-empty strings: the program first, then its arguments (an empty list is allowed)');
+  }
   const start = join(folder, 'start');
   const hidden = join(folder, 'hidden');
   if (!isDir(start)) throw new Error('the job has no start folder (start/)');
@@ -59,6 +63,7 @@ export function readJob(jobFolder) {
     oldTests: job.oldTests,
     hiddenTests: job.hiddenTests,
     testFiles: job.testFiles,
+    setup,
     folder,
     start,
     hidden,
