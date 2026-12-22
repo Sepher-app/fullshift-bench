@@ -1,4 +1,5 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { ignoredBy } from './ignore-rules.mjs';
 import { isTrace } from './tool-traces.mjs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -15,13 +16,51 @@ const NAMES = {
   4: 'review',
 };
 
+/** Removes what the .gitignore files of start/ ignore and start/ does not have. Never follows links. */
+function dropIgnored(copy, startFolder) {
+  const ignored = ignoredBy(startFolder);
+  const inStart = (rel) => {
+    try { lstatSync(join(startFolder, rel)); return true; } catch { return false; }
+  };
+  const walk = (dir, rel) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === '.git') continue;
+      const r = rel ? `${rel}/${entry.name}` : entry.name;
+      const isDir = entry.isDirectory();
+      if (ignored(r, isDir) && !inStart(r)) rmSync(join(dir, entry.name), { recursive: true, force: true });
+      else if (isDir) walk(join(dir, entry.name), r);
+    }
+  };
+  walk(copy, '');
+}
+
+/** Runs every setup command in order; once more as a whole when one fails. Null when set up. */
+async function runSetup(setup, options) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let failure = null;
+    for (const command of setup) {
+      const run = await runTests(command, options);
+      if (run.ended !== 'passed') {
+        failure = { ...run, ended: 'set-up failed', command };
+        break;
+      }
+    }
+    if (!failure) return null;
+    if (attempt === 1) return failure;
+  }
+  return null;
+}
+
 /** One run in its own fresh copy of the tool's folder; the copy is removed after. */
-async function runInCopy({ folder, prepare, command, env, limitMs, workDir }) {
+async function runInCopy({ folder, prepare, command, env, limitMs, workDir, start, setup = [] }) {
   mkdirSync(workDir, { recursive: true });
   const copy = mkdtempSync(join(workDir, 'grade-'));
   try {
     cpSync(folder, copy, { recursive: true });
+    if (start) dropIgnored(copy, start);
     const notes = prepare ? prepare(copy) : {};
+    const failed = await runSetup(setup, { cwd: copy, env, limitMs });
+    if (failed) return { run: failed, notes };
     const run = await runTests(command, { cwd: copy, env, limitMs });
     return { run, notes };
   } finally {
@@ -43,6 +82,7 @@ async function runWithRerun(options) {
 }
 
 function describeRun(run) {
+  if (run.ended === 'set-up failed') return `could not be set up: ${run.command.join(' ')} failed`;
   if (run.ended === 'time limit') return 'ran past the time limit';
   if (run.ended === 'could not start') return 'could not be started';
   return `failed with exit code ${run.exitCode}`;
@@ -79,7 +119,11 @@ function cleanTraces(copy, startFolder) {
 
 export async function gradeRun({ job, folder, reviewer, env, testLimitMs = 600000, workDir = tmpdir() }) {
   const spec = typeof job === 'string' ? readJob(job) : job;
-  const common = { folder, env, limitMs: testLimitMs, workDir };
+  const common = { folder, env, limitMs: testLimitMs, workDir, start: spec.start, setup: spec.setup ?? [] };
+  // Words for a point's run: a failed set-up is never called a test failure.
+  const said = (name, run) => (run.ended === 'set-up failed'
+    ? `The set-up failed (${run.command.join(' ')}), so the ${name} were not run`
+    : `The ${name} ${describeRun(run)}`);
   const startFiles = listTestFiles(spec.start, spec.testFiles);
   const hiddenFiles = new Set(listTestFiles(spec.hidden, spec.testFiles));
 
@@ -136,7 +180,7 @@ export async function gradeRun({ job, folder, reviewer, env, testLimitMs = 60000
       passed: r.passed,
       reason: (r.passed
         ? 'The hidden tests pass.'
-        : `The hidden tests ${describeRun(r.runs[r.runs.length - 1])}.`) + filesNote(r.notes),
+        : `${said('hidden tests', r.runs[r.runs.length - 1])}.`) + filesNote(r.notes),
       runs: r.runs,
     });
   }
@@ -158,7 +202,7 @@ export async function gradeRun({ job, folder, reviewer, env, testLimitMs = 60000
       passed: r.passed,
       reason: (r.passed
         ? 'The old tests still pass.'
-        : `The old tests ${describeRun(r.runs[r.runs.length - 1])}.`) + extra,
+        : `${said('old tests', r.runs[r.runs.length - 1])}.`) + extra,
       runs: r.runs,
     });
   }
