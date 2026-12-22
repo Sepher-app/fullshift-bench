@@ -1,9 +1,9 @@
-import { test, before, after } from 'node:test';
+﻿import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import connector from './stand-ins/tool-connector.mjs';
+import connector from './stand-ins/pretend-connector.mjs';
 
 // Loaded inside each run so a missing module fails each test, not the whole file.
 const runTool = async (options) => (await import('../runner/run-tool.mjs')).runTool(options);
