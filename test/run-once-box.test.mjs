@@ -147,7 +147,7 @@ test('the connector is mounted read-only and a job file with Windows line ends i
   const m = await maker();
   const dir = scratch();
   const job = makeJob(dir, 'finish');
-  writeFileSync(join(job, 'lines.txt'), 'one\r\ntwo\r\n');
+  writeFileSync(join(job, 'start', 'lines.txt'), 'one\r\ntwo\r\n');
   const r = run({ job, upstream: m.url });
   const result = await r.promise();
   const tool = r.docker.calls.find((c) => c.fn === 'startContainer' && c.image === images.tool);
