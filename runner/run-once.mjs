@@ -279,8 +279,8 @@ export async function runBox({
       ],
       workdir: '/work',
       command: KEEP_ALIVE,
-      // the box program runs as root and starts the tool as the user fullshift: it needs only to change user
-      capAdd: ['SETUID', 'SETGID'],
+      // the box program runs as root and starts the tool as the user fullshift: it needs to change user and to end the tool's programs
+      capAdd: ['KILL', 'SETGID', 'SETUID'],
       ...limitsOf(machine),
     });
     toolUp = true;
@@ -356,6 +356,8 @@ export async function runBox({
         // the end of a run goes on whatever fails
       }
     };
+    // nothing the tool left running may change the folder while it is copied or graded
+    if (toolUp) await quietly(() => killTool());
     // the gate is stopped, not killed, so it writes its record
     if (gateUp) await quietly(() => docker.stop({ name: n.gate, seconds: 10 }));
     if (logs) await quietly(() => logs.stop());

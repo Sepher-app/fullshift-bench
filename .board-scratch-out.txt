@@ -1,0 +1,3 @@
+﻿✖ the tool container is made with exactly the powers KILL, SETGID and SETUID (32130.0463ms)
+✖ the tool container is killed before the work folder is copied, for a finished run (31772.1033ms)
+✖ the tool container is killed before the work folder is copied, for a run past its limit (30833.5547ms)
