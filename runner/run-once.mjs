@@ -2,12 +2,16 @@
 // container is on a network with no way out. Everything made for the run carries the run id and is
 // taken away at the end, also after a crash, a throw or an abort.
 import { randomBytes } from 'node:crypto';
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as realDocker from './docker.mjs';
 import { names } from './docker.mjs';
 import { readJob } from './job.mjs';
+import { makeChange } from './change.mjs';
+import { NAMES, reviewPoint } from './grade.mjs';
+import { gradeInContainer } from './grader-container.mjs';
+import { KINDS } from './meter-usage.mjs';
 import { startProgram, endTree } from './process.mjs';
 
 const runnerFolder = dirname(fileURLToPath(import.meta.url));
@@ -104,7 +108,8 @@ function readJson(file) {
   }
 }
 
-export async function runOnce({
+/** The tool part of a run: the box, the tool in it with its stops, and everything taken away. */
+export async function runBox({
   job: jobFolder,
   connector,
   moneyStopUsd,
@@ -301,7 +306,7 @@ export async function runOnce({
     await quietly(() => {
       mkdirSync(outDir, { recursive: true });
       if (existsSync(folders.work)) {
-        toolFolder = resolve(outDir, 'tool-folder');
+        toolFolder = resolve(outDir, `${runId}-folder`);
         rmSync(toolFolder, { recursive: true, force: true });
         cpSync(folders.work, toolFolder, { recursive: true });
       }
@@ -314,3 +319,117 @@ export async function runOnce({
 }
 
 class RunAborted extends Error {}
+
+const WHY_NOT_FINISHED = {
+  'time limit': 'The tool met the time stop before it was done.',
+  'money stop': 'The tool met the money stop before it was done.',
+  'too many questions': 'The tool asked more questions than a run allows.',
+  crashed: 'The tool stopped with an error before it was done.',
+  aborted: 'The run was stopped by a person.',
+};
+
+function tokensOf(meter) {
+  const total = Object.fromEntries(KINDS.map((k) => [k, 0]));
+  for (const m of Object.values(meter?.models ?? {})) {
+    for (const k of KINDS) total[k] += m.usage?.[k] ?? 0;
+  }
+  return total;
+}
+
+async function connectorName(connector) {
+  try {
+    const mod = await import(pathToFileURL(resolve(connector)).href);
+    if (typeof mod.default?.name === 'string' && mod.default.name) return mod.default.name;
+  } catch {
+    // the file name will do
+  }
+  return basename(connector).replace(/\.[^.]*$/, '');
+}
+
+// One run, graded and written down. A run broken by the model maker is marked and not scored,
+// unless it is the second try.
+async function gradedRun(options, secondTry) {
+  const { job: jobFolder, connector, key, model, outDir, workDir, docker = realDocker, signal, images = DEFAULT_IMAGES, reviewer, n = 1, gradeLimitMs } = options;
+  const box = await runBox(options);
+  const spec = readJob(jobFolder);
+  const scrub = (text) => (key ? String(text).split(key).join('[key]') : String(text));
+  const nameOfPoint = (point) => NAMES[point];
+
+  let points;
+  let needsPerson = false;
+  if (box.ended === 'finished' && box.toolFolder && !signal?.aborted) {
+    const graded = await gradeInContainer({
+      runId: box.runId, jobFolder, toolFolder: box.toolFolder, workDir, docker, images, signal, limitMs: gradeLimitMs,
+    });
+    const first = graded.points
+      ? graded.points.map(({ point, name, passed, reason }) => ({ point, name, passed, reason, runs: [] }))
+      : [1, 2, 3].map((point) => ({ point, name: nameOfPoint(point), passed: false, reason: `Not graded: ${graded.why}`, runs: [] }));
+    const review = await reviewPoint({ spec, folder: box.toolFolder, reviewer, points: first });
+    needsPerson = review.needsPerson;
+    points = [...first, review.point];
+  } else {
+    const reason = `Not graded: the tool ended with ${box.ended}.`;
+    points = [1, 2, 3, 4].map((point) => ({ point, name: nameOfPoint(point), passed: false, reason }));
+  }
+  points = points.map(({ point, name, passed, reason }) => ({ point, name, passed, reason: scrub(reason) }));
+
+  const finished = box.ended === 'finished' && points.every((p) => p.passed);
+  let why = null;
+  if (!finished) {
+    const failed = points.find((p) => !p.passed);
+    why = box.ended === 'finished'
+      ? `Point ${failed.point} (${failed.name}) did not pass: ${failed.reason}`
+      : (WHY_NOT_FINISHED[box.ended] ?? `The tool ended with ${box.ended}.`);
+  }
+  const meter = box.gate.meter;
+  const failures = Object.values(meter?.makerFailures ?? {}).reduce((a, b) => a + b, 0);
+  const broken = !finished && failures > 0 && box.ended !== 'aborted';
+  let machine = null;
+  try {
+    machine = await docker.machine();
+  } catch {
+    // a record without the machine is better than none
+  }
+  const record = {
+    tool: await connectorName(connector),
+    job: spec.id,
+    kind: spec.kind,
+    size: spec.size,
+    n,
+    finished,
+    why: why === null ? null : scrub(why),
+    modelUsd: meter?.spentUsd ?? 0,
+    minutes: box.tool?.minutes ?? 0,
+    asks: box.tool?.questions?.length ?? 0,
+    version: box.tool?.version ?? null,
+    model: model ?? Object.keys(meter?.models ?? {})[0] ?? null,
+    points,
+    tokens: tokensOf(meter),
+    ended: box.ended,
+    hosts: box.gate.hosts ?? [],
+    machine,
+    runId: box.runId,
+    scored: secondTry || !broken,
+    needsPerson,
+    ...(broken && !secondTry ? { brokenBy: 'model maker' } : {}),
+  };
+
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(join(outDir, `${box.runId}.json`), `${JSON.stringify(record, null, 2)}\n`);
+  writeFileSync(join(outDir, `${box.runId}.diff`), box.toolFolder ? scrub(makeChange(spec.start, box.toolFolder)) : '');
+  writeFileSync(join(outDir, `${box.runId}.output-not-for-publishing.txt`), scrub(box.tool?.outputEnd ?? ''));
+  return { record, box };
+}
+
+/** One run graded and written down; once more by itself when the model maker broke it. */
+export async function runOnce(options) {
+  const records = [];
+  let last = await gradedRun(options, false);
+  records.push(last.record);
+  if (last.record.brokenBy && !options.signal?.aborted) {
+    last = await gradedRun(options, true);
+    records.push(last.record);
+  }
+  const { runId, tool, gate, ended, toolFolder } = last.box;
+  return { record: last.record, records, runId, tool, gate, ended, toolFolder };
+}
