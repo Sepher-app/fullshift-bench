@@ -1,6 +1,7 @@
 ﻿import { readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isCodeHost, isPlainHostName } from './host-lists.mjs';
+import { linksLeadingOutside } from './links.mjs';
 
 function isDir(path) {
   try {
@@ -65,6 +66,10 @@ export function readJob(jobFolder) {
   const hidden = join(folder, 'hidden');
   if (!isDir(start)) throw new Error('the job has no start folder (start/)');
   if (!isDir(hidden)) throw new Error('the job has no hidden folder (hidden/)');
+  const outward = linksLeadingOutside(start);
+  if (outward.length) {
+    throw new Error(`the start folder has links that lead outside it: ${outward.join(', ')}`);
+  }
   return {
     id: job.id,
     kind: job.kind,

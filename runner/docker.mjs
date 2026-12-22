@@ -79,19 +79,39 @@ export async function hasImage({ tag, env }) {
   return r.code === 0;
 }
 
-export async function createNetwork({ runId, name, internal, env }) {
+const ISOLATED = 'com.docker.network.bridge.gateway_mode_ipv4=isolated';
+const ISOLATED_FROM_MAJOR = 28;
+const DEFAULT_PIDS_LIMIT = 1024;
+
+// An isolated network gives the computer that runs Docker no address on it.
+async function requireIsolatedNetworks(env) {
+  const r = await call(['version', '--format', '{{.Server.Version}}'], { env });
+  const major = Number.parseInt(r.stdout.trim(), 10);
+  if (r.code !== 0 || !(major >= ISOLATED_FROM_MAJOR)) {
+    throw new Error(`Docker is too old: a closed network that the computer itself cannot reach needs Docker ${ISOLATED_FROM_MAJOR} or newer`);
+  }
+}
+
+export async function createNetwork({ runId, name, internal, isolated, env }) {
   const n = names(runId);
   if (!name.includes(runId)) throw new Error('Name must hold the run id');
+  if (isolated) await requireIsolatedNetworks(env);
   const args = ['network', 'create', '--label', n.label];
   if (internal) args.push('--internal');
+  if (isolated) args.push('--opt', ISOLATED);
   args.push(name);
   await must(args, { env });
 }
 
-export async function startContainer({ runId, name, image, networks = [], env: vars = {}, mounts = [], workdir, command = [], addHosts = [], cpus, memory, dockerEnv }) {
+export async function startContainer({ runId, name, image, networks = [], env: vars = {}, mounts = [], workdir, command = [], addHosts = [], cpus, memory, user, capAdd = [], pidsLimit = DEFAULT_PIDS_LIMIT, dockerEnv }) {
   const n = names(runId);
   if (!name.includes(runId)) throw new Error('Name must hold the run id');
   const args = ['create', '--label', n.label, '--name', name];
+  // no powers but the ones asked for, none gained later, and a limit on programs
+  args.push('--cap-drop', 'ALL');
+  for (const cap of capAdd) args.push('--cap-add', cap);
+  args.push('--security-opt', 'no-new-privileges', '--pids-limit', String(pidsLimit));
+  if (user) args.push('--user', user);
   if (networks.length) args.push('--network', networks[0]);
   for (const h of addHosts) args.push('--add-host', h);
   if (cpus !== undefined) args.push('--cpus', String(cpus));
@@ -107,8 +127,9 @@ export async function startContainer({ runId, name, image, networks = [], env: v
   await must(['start', name], { env: dockerEnv });
 }
 
-function execArgs({ name, command = [], env: vars = {}, workdir }) {
+function execArgs({ name, command = [], env: vars = {}, workdir, user }) {
   const args = ['exec'];
+  if (user) args.push('--user', user);
   if (workdir) args.push('--workdir', workdir);
   for (const key of Object.keys(vars)) args.push('--env', key);
   args.push(name, ...command);
