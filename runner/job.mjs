@@ -1,5 +1,6 @@
 ﻿import { readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { isCodeHost, isPlainHostName } from './host-lists.mjs';
 
 function isDir(path) {
   try {
@@ -51,6 +52,15 @@ export function readJob(jobFolder) {
   if (!Array.isArray(setup) || !setup.every(commandList)) {
     throw new Error('job.json field "setup" must be a list of commands, each a non-empty list of non-empty strings: the program first, then its arguments (an empty list is allowed)');
   }
+  const hosts = job.hosts === undefined ? [] : job.hosts;
+  if (!Array.isArray(hosts) || !hosts.every(isPlainHostName)) {
+    throw new Error('job.json field "hosts" must be a list of host names, each without a scheme, path, port or wildcard');
+  }
+  for (const host of hosts) {
+    if (isCodeHost(host)) {
+      throw new Error(`job.json field "hosts" names ${host}, a code host: the finished change can be read there, so it is never let through`);
+    }
+  }
   const start = join(folder, 'start');
   const hidden = join(folder, 'hidden');
   if (!isDir(start)) throw new Error('the job has no start folder (start/)');
@@ -64,6 +74,7 @@ export function readJob(jobFolder) {
     hiddenTests: job.hiddenTests,
     testFiles: job.testFiles,
     setup,
+    hosts,
     folder,
     start,
     hidden,
