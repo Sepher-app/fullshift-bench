@@ -143,6 +143,20 @@ test('a finished run: the tool is only on the inner network, never sees the key,
   assert.ok(!existsSync(join(first.workDir, `fullshift-${result.runId}`)));
 });
 
+test('the connector is mounted read-only and a job file with Windows line ends is committed exactly as it is', { timeout: 90000 }, async () => {
+  const m = await maker();
+  const dir = scratch();
+  const job = makeJob(dir, 'finish');
+  writeFileSync(join(job, 'lines.txt'), 'one\r\ntwo\r\n');
+  const r = run({ job, upstream: m.url });
+  const result = await r.promise();
+  const tool = r.docker.calls.find((c) => c.fn === 'startContainer' && c.image === images.tool);
+  const mount = tool.mounts.find((x) => x.target === '/fullshift/connector.mjs');
+  assert.ok(mount && mount.readOnly === true);
+  const blob = execFileSync('git', ['-c', 'safe.directory=*', 'show', 'HEAD:lines.txt'], { cwd: result.toolFolder });
+  assert.equal(blob.toString('latin1'), 'one\r\ntwo\r\n');
+});
+
 test('the time stop and the money stop each end the tool, and the money reaches the model maker with the real key', { timeout: 90000 }, async () => {
   const m = await maker();
   const t0 = Date.now();
