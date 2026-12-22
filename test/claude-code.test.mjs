@@ -57,3 +57,15 @@ test('a Claude Code program that exits with an error is crashed', async () => {
   assert.equal(r.ended, 'crashed');
   assert.equal(r.exitCode, 2);
 });
+
+test('Claude Code output that is not an assistant message or holds odd content blocks never counts as the question', async () => {
+  const c = await loadConnector();
+  const feed = (m) => c.read(JSON.stringify(m));
+  c.start({ request: 'x' });
+  // a user message with text content is not the assistant's text
+  assert.equal(feed({ type: 'user', message: { content: [{ type: 'text', text: 'Why?' }] } }), null);
+  assert.deepEqual(feed({ type: 'result' }), { finished: true });
+  // null and non-text blocks are skipped without a crash and give no text
+  assert.equal(feed({ type: 'assistant', message: { content: [null, { type: 'thinking', text: 'Why?' }] } }), null);
+  assert.deepEqual(feed({ type: 'result' }), { finished: true });
+});
