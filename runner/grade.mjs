@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { readJob } from './job.mjs';
 import { listTestFiles, countTests } from './test-files.mjs';
 import { makeChange } from './change.mjs';
+import { scrubText } from './tool-traces.mjs';
 import { runTests } from './test-run.mjs';
 
 const NAMES = {
@@ -203,7 +204,7 @@ export async function gradeRun({ job, folder, reviewer, env, testLimitMs = 60000
   } else {
     let answer;
     try {
-      answer = await reviewer({ request: spec.request, change: makeChange(spec.start, folder) });
+      answer = await reviewer({ request: scrubText(spec.request), change: makeChange(spec.start, folder) });
     } catch {
       answer = null;
     }
