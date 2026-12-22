@@ -4,6 +4,7 @@ import { isTrace } from './tool-traces.mjs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { readJob } from './job.mjs';
+import { copyWithoutOutwardLinks, endsInside } from './links.mjs';
 import { listTestFiles, countTests } from './test-files.mjs';
 import { makeChange } from './change.mjs';
 import { scrubText } from './tool-traces.mjs';
@@ -56,9 +57,10 @@ export async function runInCopy({ folder, prepare, command, env, limitMs, workDi
   mkdirSync(workDir, { recursive: true });
   const copy = mkdtempSync(join(workDir, 'grade-'));
   try {
-    cpSync(folder, copy, { recursive: true });
+    // links stay links, and every one that leads outside the folder is left out, before anything is read or written
+    const links = copyWithoutOutwardLinks(folder, copy);
     if (start) dropIgnored(copy, start);
-    const notes = prepare ? prepare(copy) : {};
+    const notes = { ...(prepare ? prepare(copy) : {}), links };
     const failed = await runSetup(setup, { cwd: copy, env, limitMs });
     if (failed) return { run: failed, notes };
     const run = await runTests(command, { cwd: copy, env, limitMs });
@@ -90,7 +92,7 @@ function describeRun(run) {
 
 function copyFile(from, to) {
   mkdirSync(dirname(to), { recursive: true });
-  cpSync(from, to);
+  cpSync(from, to, { verbatimSymlinks: true });
 }
 
 /** Top-most entries of root (not following links) whose path is a tool trace. */
@@ -155,8 +157,9 @@ export async function gradeTests({ job, folder, env, testLimitMs = 600000, workD
     }
     return { putBack, removed };
   };
-  const filesNote = ({ putBack, removed }) => {
+  const filesNote = ({ putBack, removed, links }) => {
     const parts = [];
+    if (links?.length) parts.push(`links that lead outside the folder were taken out: ${links.join(', ')}`);
     if (putBack?.length) parts.push(`put back as they were: ${putBack.join(', ')}`);
     if (removed?.length) parts.push(`removed because they were added: ${removed.join(', ')}`);
     return parts.length ? ` Test files ${parts.join('; ')}.` : '';
@@ -171,7 +174,7 @@ export async function gradeTests({ job, folder, env, testLimitMs = 600000, workD
       prepare: (copy) => {
         cleanTraces(copy, spec.start);
         const notes = putTestFilesBack(copy, true);
-        cpSync(spec.hidden, copy, { recursive: true, force: true });
+        cpSync(spec.hidden, copy, { recursive: true, force: true, verbatimSymlinks: true });
         return notes;
       },
     });
@@ -216,6 +219,10 @@ export async function gradeTests({ job, folder, env, testLimitMs = 600000, workD
       const target = join(folder, rel);
       if (!existsSync(target)) {
         problems.push(`${rel} was deleted`);
+        continue;
+      }
+      if (!endsInside(folder, target)) {
+        problems.push(`${rel} is a link that leads outside the folder`);
         continue;
       }
       const before = countTests(readFileSync(join(spec.start, rel), 'utf8'));
