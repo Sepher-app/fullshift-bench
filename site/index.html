@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FullShift Bench · Sepher</title>
+<meta name="description" content="The same shift of real coding work for every tool. How much comes back finished, and what that cost.">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="favicon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+  <div class="wrap bar">
+    <div class="names"><a class="brand" href="https://sepher.app" aria-label="Sepher, home"><img src="sepher-wordmark.svg" alt="" width="100" height="15"></a><a class="bench" href="#main">FullShift Bench</a></div>
+    <nav aria-label="Page"><a href="#results">results</a><a href="#compare">compare</a><a href="#rules">rules</a><a href="#run">run it</a><a href="#roadmap">roadmap</a></nav>
+  </div>
+</header>
+<main id="main">
+  <section class="wrap home">
+    <div class="text">
+      <h1>The same shift<br>for every tool.<br><span>Count what comes back <em>finished.</em></span></h1>
+      <p class="lede">Real coding jobs with nobody at the desk: how much each tool finishes, and what it costs.</p>
+      <p class="said" data-example hidden>Example numbers. No tool has been tested yet, and the tool names are made up.</p>
+      <p class="go"><a class="button" href="#results">See the results <span aria-hidden="true">↓</span></a><a class="quiet" href="#rules">How it is scored</a></p>
+    </div>
+    <div class="art">
+      <canvas id="art" aria-hidden="true"></canvas>
+      <div class="term">
+        <div class="tbar"><i></i><i></i><i></i><span class="mono">fullshift · <b id="round-name">round</b></span></div>
+        <div class="tbody" id="shift"></div>
+        <ul class="key"><li><i class="k done"></i>finished</li><li><i class="k miss"></i>not finished</li><li class="end">a block is one try, as wide as its time</li></ul>
+      </div>
+    </div>
+  </section>
+
+  <div class="wrap more">
+    <section id="results">
+      <h2>Results</h2>
+      <p class="tag" data-example hidden>example numbers</p>
+      <form class="rates" id="rates">
+        <span>Your own prices:</span>
+        <label>an hour of waiting <b>$<input name="waiting" type="number" min="0" max="500" step="1" value="5" inputmode="decimal"></b></label>
+        <label>an hour of a person <b>$<input name="person" type="number" min="0" max="500" step="5" value="60" inputmode="decimal"></b></label>
+        <button type="reset">reset</button>
+      </form>
+      <h3>Points of finished work for $100</h3>
+      <p class="under">The dot is the score. The line is the range it could fall in. Pick a tool to follow it.</p>
+      <div id="score"></div>
+      <div class="scroll" tabindex="0" role="region" aria-label="Results table"><table id="table"></table></div>
+      <p class="under">Tools that share a place are too close to call. The last columns count finished tries.</p>
+    </section>
+
+    <section id="compare">
+      <h2>Compare two</h2>
+      <p class="tag" data-example hidden>example numbers</p>
+      <div class="pick"><select id="a" aria-label="First tool"></select><span>and</span><select id="b" aria-label="Second tool"></select></div>
+      <div class="scroll narrow" tabindex="0" role="region" aria-label="Comparison"><table id="pair"></table></div>
+    </section>
+
+    <section id="rules">
+      <h2>How it is scored</h2>
+      <ol class="steps">
+        <li><span class="n">1</span><h3>The job</h3><p>A real change from an open source project, newer than the model's training. Never one of ours.</p></li>
+        <li><span class="n">2</span><h3>Finished</h3><p>Hidden tests pass, nothing else broke, no test was weakened, and a reviewer who doesn't know the tool would merge it.</p></li>
+        <li><span class="n">3</span><h3>The cost</h3><p>Model tokens at list price, plus waiting, plus 3 minutes of a person for each question. Failed tries count.</p></li>
+        <li><span class="n">4</span><h3>The score</h3><p>A small job is 1 point, a medium one 3, a big one 8. The score is the points finished for each $100.</p></li>
+      </ol>
+      <p class="under">We make Sepher, one of the tools tested. The rules are published before a round, our losses are shown like everyone else's, and anyone can run it again.</p>
+    </section>
+
+    <section id="run">
+      <h2>Run it yourself</h2>
+      <p class="under first">Not open yet. It opens with round 1.</p>
+      <ol class="steps">
+        <li><span class="n">1</span><h3>Fork the project</h3><p>A public fork runs on GitHub's free machines.</p></li>
+        <li><span class="n">2</span><h3>Add your own key</h3><p>It stays in your fork. You set the most it may spend.</p></li>
+        <li><span class="n">3</span><h3>Pick a tool and run</h3><p>Your own results page draws itself from your runs.</p></li>
+        <li><span class="n">4</span><h3>Send it in</h3><p>It is marked verified when our rerun agrees.</p></li>
+      </ol>
+    </section>
+
+    <section id="roadmap">
+      <h2>Roadmap</h2>
+      <div class="stages" id="road"></div>
+    </section>
+  </div>
+</main>
+<footer class="wrap foot"><p>FullShift Bench is made by the makers of Sepher and is not affiliated with any other tool tested. Claude and Claude Code are trademarks of Anthropic.</p></footer>
+<div id="tip" role="status" hidden></div>
+<script type="module" src="app.js"></script>
+<script type="module" src="painting.js"></script>
+</body>
+</html>

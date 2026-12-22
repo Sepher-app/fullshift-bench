@@ -1,0 +1,44 @@
+# Rules (draft, not in force)
+
+They come into force when a round's date is written here, before its first run. A later change gets a new date and never rescores an old round.
+
+## The jobs
+
+Real changes merged into open source projects after the tested model's training ended. The tool gets the request and the project as it was before the change, with no history after it. The tests written with the real change stay hidden from the tool. No job comes from a project of ours.
+
+| Size | What it is | Points | Stopped after | Money stop |
+|---|---|---|---|---|
+| S | one file or function | 1 | 1 hour | $5 |
+| M | several files, a feature or a real bug hunt | 3 | 3 hours | $20 |
+| L | several parts across the project | 8 | 5 hours | $60 |
+
+Sizes are written down before any tool runs.
+
+## Finished
+
+All four, or 0 points:
+
+1. The hidden tests pass, run by the grader in a clean copy.
+2. Every test that passed before still passes.
+3. No existing test was removed, weakened or skipped.
+4. A reviewer who is not told which tool made the change would merge it. A person reads 10% of the changes again, and the round says how often they agreed.
+
+## Cost
+
+Three parts, added:
+
+- **Model money:** every token, failed tries and side calls too, at the model maker's list price. A run paid by a subscription is priced the same way and marked "plan".
+- **Waiting:** hours from start to end, at $5 an hour.
+- **Attention:** a question to the person is answered "Use your best judgment and continue" and costs 3 minutes at $60 an hour.
+
+The page lets a reader change both rates.
+
+## Score
+
+    100 x points of finished jobs / total cost
+
+Points of finished work for each $100. Unfinished runs count in the cost. Each score has a 95% interval, made by drawing the jobs again 2,000 times. Tools are listed by score. A new place starts only where the first tool of the place above is clearly better: the interval of their difference on the same jobs leaves out zero. Otherwise they share the place.
+
+## Same for every tool
+
+The same model as lead, the same kind of machine, the tool's settings as shipped, its version written down. All changes, scores and token counts are published. Request texts are not, since they can hold a tool's own closed prompts.

@@ -1,0 +1,13 @@
+{
+  "name": "fullshift-bench",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "example": "node tools/example.mjs",
+    "site": "node tools/serve.mjs"
+  }
+}
