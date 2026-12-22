@@ -20,6 +20,11 @@ const reads = [
       { type: 'message_start', message: { model: 'm2', usage: { input_tokens: 100, output_tokens: 1 } } },
       { type: 'message_delta', usage: { output_tokens: 40 } },
     ]), STREAM, only({ input: 100, output: 40 }), 'm2'],
+  ['a streamed reply whose message_start has no message: later counts still count',
+    sse([
+      { type: 'message_start' },
+      { type: 'message_delta', usage: { output_tokens: 8 } },
+    ]), STREAM, only({ output: 8 }), null],
   ['a cache write with no split counts as 5 minutes',
     JSON.stringify({ usage: { cache_creation_input_tokens: 7 } }), 'application/json', only({ cacheWrite5m: 7 }), null],
   ['a cache write split into 5 minutes and 1 hour',
