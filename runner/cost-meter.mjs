@@ -102,7 +102,7 @@ export async function startCostMeter({ upstream, key, prices, moneyStopUsd, logF
           const ok = up.statusCode >= 200 && up.statusCode < 300
           const upHeaders = {}
           for (const [k, v] of Object.entries(up.headers)) {
-            if (k === 'content-length') continue
+            if (k === 'content-length' || k === 'transfer-encoding' || k === 'connection') continue
             upHeaders[k] = Array.isArray(v) ? v.map(clean) : clean(v)
           }
           // A successful answer streams through as it comes; any other answer is held and cleaned whole.
