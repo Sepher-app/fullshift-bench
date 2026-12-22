@@ -106,6 +106,26 @@ test('a bad run id is refused before docker is called', async () => {
   assert.equal(d.log().length, 0);
 });
 
+test('a container gets a processor limit only when one is asked for', async () => {
+  const d = setup();
+  const { startContainer } = await docker();
+  const base = { runId: RUN, image: 'fullshift-tool', networks: [], env: {}, command: ['true'], dockerEnv: d.env };
+  await startContainer({ ...base, name: `fullshift-${RUN}-tool`, cpus: 2 });
+  await startContainer({ ...base, name: `fullshift-${RUN}-gate` });
+  const [withCpus, without] = d.log().filter((c) => c.argv[0] === 'create');
+  assert.equal(withCpus.argv[withCpus.argv.indexOf('--cpus') + 1], '2');
+  assert.ok(!without.argv.includes('--cpus'));
+});
+
+test('a command run in a container gives back what it printed, and a wait gives back the exit code', async () => {
+  const d = setup();
+  const { execToEnd, waitExit } = await docker();
+  const r = await execToEnd({ name: `fullshift-${RUN}-tool`, command: ['x'], dockerEnv: d.env });
+  assert.equal(r.code, 0);
+  assert.equal(r.stdout.trim(), 'exec-output');
+  assert.equal(await waitExit({ name: `fullshift-${RUN}-tool`, dockerEnv: d.env }), 7);
+});
+
 test('isAvailable is true with a working docker and false when the program is missing', async () => {
   const { isAvailable } = await docker();
   const yes = setup();
