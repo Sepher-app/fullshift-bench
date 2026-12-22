@@ -145,7 +145,7 @@ test('the box program starts as root with only the right to change user, the too
   assert.ok(r.seen.execs.filter((o) => o !== box).every((o) => o.user !== 'root'));
   const tool = r.seen.starts.find((o) => o.image === images.tool);
   const gate = r.seen.starts.find((o) => o.image === images.gate);
-  assert.deepEqual([...tool.capAdd].sort(), ['SETGID', 'SETUID']);
+  assert.deepEqual([...tool.capAdd].sort(), ['KILL', 'SETGID', 'SETUID']);
   assert.ok(!gate.capAdd);
   assert.ok(!tool.mounts.some((x) => /out/.test(x.target) && x.readOnly !== true), 'a folder for the record the tool could write');
   for (const mount of tool.mounts.filter((x) => x.target.startsWith('/fullshift/'))) assert.equal(mount.readOnly, true, mount.target);

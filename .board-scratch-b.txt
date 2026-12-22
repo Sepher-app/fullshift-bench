@@ -1,0 +1,3 @@
+✖ a finished run: the tool is only on the inner network, never sees the key, hidden/ or the job id, and runs setup before the clock (23583.2586ms)
+✖ the connector is mounted read-only and a job file with Windows line ends is committed exactly as it is (14381.3499ms)
+✖ the time stop and the money stop each end the tool, and the money reaches the model maker with the real key (88393.7645ms)
