@@ -22,6 +22,7 @@ function leadsOut(root, full) {
   try {
     return outside(realpathSync(root), realpathSync(full));
   } catch {
+    // Stryker disable next-line BooleanLiteral: only a test with a dangling link can tell, and a link cannot be made on a computer without the right to make links; test/run-once-record.test.mjs covers it where links can be made, expires 2027-06-22
     return false; // ends nowhere: a link that cannot be followed leads nowhere
   }
 }
