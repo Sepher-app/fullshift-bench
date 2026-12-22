@@ -84,6 +84,22 @@ test('the right change is finished and the reviewer sees the request and the dif
   assert.match(calls[0].change, /^\+export function twice/m);
 });
 
+test('point 4 gives the reviewer\'s own words and a person is asked only when the answer is unclear', async () => {
+  const cases = [
+    { answer: { verdict: 'merge', reason: 'Looks right.' }, finished: true, needsPerson: false, reason: /^Looks right\.$/ },
+    { answer: { verdict: 'no', reason: 'Wrong approach.' }, finished: false, needsPerson: false, reason: /^Wrong approach\.$/ },
+    { answer: { verdict: 'no' }, finished: false, needsPerson: false, reason: /would not merge/ },
+    { answer: { verdict: 'person', reason: 'Too long.' }, finished: false, needsPerson: true, reason: /a person must look\. Too long\.$/ },
+    { answer: { verdict: 'maybe' }, finished: false, needsPerson: true, reason: /a person must look\.$/ },
+  ];
+  for (const c of cases) {
+    const { result } = await grade(toolFolder(), { reviewer: async () => c.answer });
+    assert.equal(result.finished, c.finished);
+    assert.equal(result.needsPerson, c.needsPerson);
+    assert.match(point(result, 4).reason, c.reason);
+  }
+});
+
 test('hidden tests that fail refuse the change and the reviewer is not asked', async () => {
   const { result, calls } = await grade(toolFolder('return n + 2;'));
   assert.equal(result.finished, false);
