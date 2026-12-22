@@ -258,7 +258,7 @@ function linkOrSkip(target, path) {
   }
 }
 
-test('a link that ends nowhere inside the folder is not a link that leads out, and a missing path does not end inside', (t) => {
+test('a link that ends nowhere is not trusted, a link to a folder inside is kept, and a missing path does not end inside', (t) => {
   const dir = scratch();
   const root = join(dir, 'root');
   mkdirSync(root);
@@ -269,7 +269,10 @@ test('a link that ends nowhere inside the folder is not a link that leads out, a
     t.diagnostic('this computer gives no right to make links: the link part is checked only where it does, as on GitHub');
     return;
   }
-  assert.deepEqual(linksLeadingOutside(root), []);
+  assert.deepEqual(linksLeadingOutside(root), ['dangling']);
   if (!linkOrSkip('..', join(root, 'up'))) return;
-  assert.deepEqual(linksLeadingOutside(root), ['up']);
+  assert.deepEqual(linksLeadingOutside(root), ['dangling', 'up']);
+  mkdirSync(join(root, 'inner'));
+  if (!linkOrSkip('inner', join(root, 'near'))) return;
+  assert.deepEqual(linksLeadingOutside(root), ['dangling', 'up']);
 });

@@ -19,11 +19,10 @@ function leadsOut(root, full) {
   }
   if (isAbsolute(target) || /^[A-Za-z]:/.test(target) || target.startsWith('\\\\')) return true;
   if (outside(root, resolve(join(full, '..'), target))) return true;
-  try {
-    return outside(realpathSync(root), realpathSync(full));
-  } catch {
-    return false; // ends nowhere: a link that cannot be followed leads nowhere
-  }
+  // Where it really ends, every link on the way followed. A link that ends nowhere is not trusted
+  // either: writing through it makes a file where it points, and a link on its way (one to ".")
+  // can turn its ".." outside the folder.
+  return !endsInside(root, full);
 }
 
 /** Every link under root (never followed) that leads outside root, as paths with "/" and their targets. */
