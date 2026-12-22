@@ -46,7 +46,8 @@ export async function collectJob(o) {
   if (existsSync(target)) throw new Error(`The target folder already exists: ${o.target}`);
   const before = await resolveCommit(clone, o.before, env);
   const after = await resolveCommit(clone, o.after, env);
-  if (before === after || !(await isAncestor(clone, before, after, env))) {
+  if (before === after) throw new Error('The before and after commits are the same commit; they must differ.');
+  if (!(await isAncestor(clone, before, after, env))) {
     throw new Error('The after commit must follow the before commit: before has to be an ancestor of after, and a different commit.');
   }
   const lowered = String(o.request).toLowerCase();
