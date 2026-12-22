@@ -153,6 +153,10 @@ test('a finished run writes the one record with every field, the diff, and the t
   assert.ok(!Object.keys(grader.env).some((k) => /KEY|ANTHROPIC/i.test(k)));
   const graderMount = grader.mounts.find((x) => resolve(x.source) === resolve(r.job));
   assert.ok(graderMount && graderMount.readOnly, 'the job folder is not mounted read-only into the grader');
+  for (const mount of grader.mounts) {
+    if (mount.target === '/fullshift/scratch') continue;
+    assert.equal(mount.readOnly, true, `${mount.target} is writable in the grader`);
+  }
   const others = starts.filter((c) => c !== grader);
   for (const c of others) {
     for (const mount of c.mounts) {
@@ -200,6 +204,30 @@ test('a run broken by the model maker is marked, not scored, and run once more w
   for (const x of records) assert.ok(existsSync(join(r.outDir, `${x.runId}.json`)), 'a record was not kept');
   noKeyInFiles(r.outDir);
   for (const x of records) assert.deepEqual(r.docker.leftovers(x.runId), []);
+});
+
+test('a finished tool whose change the reviewer turns down is not a finished run', { timeout: 120000 }, async () => {
+  const m = await maker();
+  const r = start('finish', {
+    upstream: m.url,
+    reviewer: async () => ({ verdict: 'no', reason: 'Not right.' }),
+  });
+  const { record } = await r.promise();
+  assert.equal(record.ended, 'finished');
+  assert.equal(record.finished, false);
+  assert.match(record.why, /Point 4/);
+});
+
+test('a connector with an empty name is recorded under its file name', { timeout: 120000 }, async () => {
+  const m = await maker();
+  const dir = scratch();
+  const file = join(dir, 'nameless-tool.mjs');
+  const source = readFileSync(connector, 'utf8');
+  assert.ok(source.includes("name: 'box-stand-in'"));
+  writeFileSync(file, source.replace("name: 'box-stand-in'", "name: ''"));
+  const r = start('finish', { upstream: m.url, connector: file });
+  const { record } = await r.promise();
+  assert.equal(record.tool, 'nameless-tool');
 });
 
 test('fullshift run with no arguments prints how to use it and exits 2', { timeout: 30000 }, () => {
