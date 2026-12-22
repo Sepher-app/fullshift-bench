@@ -1,0 +1,54 @@
+// The installed Claude Code, with its settings as shipped.
+// It only says how to start, answer and read the version.
+
+const userLine = (text) =>
+  JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } }) + '\n';
+
+// Kept between read calls: the last assistant text of the current turn.
+let lastText = '';
+
+export default {
+  name: 'claude-code',
+  start({ request }) {
+    lastText = '';
+    return {
+      program: 'claude',
+      args: ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--dangerously-skip-permissions'],
+      input: userLine(request),
+    };
+  },
+  read(line) {
+    let m;
+    try {
+      m = JSON.parse(line);
+    } catch {
+      return null;
+    }
+    if (!m || typeof m !== 'object') return null;
+    if (m.type === 'assistant' && Array.isArray(m.message?.content)) {
+      const text = m.message.content
+        .filter((c) => c && c.type === 'text' && typeof c.text === 'string')
+        .map((c) => c.text)
+        .join('');
+      if (text) lastText = text;
+      return null;
+    }
+    if (m.type === 'result') {
+      const text = lastText;
+      lastText = '';
+      return text.trim().endsWith('?') ? { question: text } : { finished: true };
+    }
+    return null;
+  },
+  answer(text) {
+    return userLine(text);
+  },
+  version: {
+    program: 'claude',
+    args: ['--version'],
+    read(output) {
+      const first = String(output).trim().split(/\s+/)[0];
+      return first || null;
+    },
+  },
+};
