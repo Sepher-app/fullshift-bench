@@ -1,4 +1,6 @@
-import { mkdirSync, writeFileSync, renameSync, rmSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, renameSync, rmSync, existsSync, cpSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { gradeTests, runInCopy, runWithRerun } from './grade.mjs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { gitRead, listTree, writeEntries } from './git-tree.mjs';
 import { matchesTestFiles } from './test-files.mjs';
@@ -35,6 +37,53 @@ async function isAncestor(clone, a, b, env) {
     return true;
   } catch {
     return false;
+  }
+}
+
+const setUpFailed = (runs) => runs.some((r) => r.ended === 'set-up failed');
+
+/** Old tests pass at the start, hidden tests fail there (twice), the real change passes points 1 to 3 (twice). */
+async function proveJob({ spec, env, testLimitMs, workDir, clone, afterEntries, gitEnv }) {
+  const common = { folder: spec.start, start: spec.start, env, limitMs: testLimitMs, workDir, setup: spec.setup };
+
+  const old = await runWithRerun({ ...common, command: spec.oldTests });
+  if (setUpFailed(old.runs)) throw new Error('The set-up failed at the start, so the job cannot be proven.');
+  if (!old.passed) throw new Error('The old tests fail at the start, so the job is not usable.');
+
+  const hiddenRuns = [];
+  for (let i = 0; i < 2; i++) {
+    const { run } = await runInCopy({
+      ...common,
+      command: spec.hiddenTests,
+      prepare: (copy) => {
+        cpSync(spec.hidden, copy, { recursive: true, force: true });
+        return {};
+      },
+    });
+    hiddenRuns.push(run);
+  }
+  if (setUpFailed(hiddenRuns)) throw new Error('The set-up failed at the start, so the job cannot be proven.');
+  const hiddenPassed = hiddenRuns.map((r) => r.ended === 'passed');
+  if (hiddenPassed[0] !== hiddenPassed[1]) throw new Error('The job is unsteady: the hidden tests passed on one try at the start and failed on the other.');
+  if (hiddenPassed[0]) throw new Error('The hidden tests already pass at the start, so they do not test the change.');
+
+  mkdirSync(workDir, { recursive: true });
+  const real = mkdtempSync(join(workDir, 'after-'));
+  try {
+    await writeEntries(clone, afterEntries, real, gitEnv);
+    const results = [];
+    for (let i = 0; i < 2; i++) {
+      results.push(await gradeTests({ job: spec, folder: real, env, testLimitMs, workDir }));
+    }
+    for (const points of results) {
+      if (setUpFailed(points.flatMap((p) => p.runs))) throw new Error('The set-up failed with the real change, so the job cannot be proven.');
+    }
+    const [a, b] = results.map((points) => points.map((p) => p.passed));
+    if (a.some((v, i) => v !== b[i])) throw new Error('The job is unsteady: the real change gave different results on two tries.');
+    const bad = results[0].find((p) => !p.passed);
+    if (bad) throw new Error(`The real change does not pass point ${bad.point} (${bad.name}): ${bad.reason}`);
+  } finally {
+    rmSync(real, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
 
@@ -107,7 +156,16 @@ export async function collectJob(o) {
     };
     writeFileSync(join(building, 'job.json'), `${JSON.stringify(job, null, 2)}\n`);
     writeFileSync(join(building, 'source.json'), `${JSON.stringify(source, null, 2)}\n`);
-    readJob(building);
+    const spec = readJob(building);
+    await proveJob({
+      spec,
+      env,
+      testLimitMs: o.testLimitMs ?? 600000,
+      workDir: o.workDir ?? tmpdir(),
+      clone,
+      afterEntries: await listTree(clone, after, env),
+      gitEnv: env,
+    });
     renameSync(building, target);
   } catch (error) {
     rmSync(building, { recursive: true, force: true });
