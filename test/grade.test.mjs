@@ -293,3 +293,27 @@ test('code hidden in a tool folder never runs, and a trace file that start/ had 
   const restored = await grade1(make(3));
   assert.equal(restored.finished, true);
 });
+
+test('files the project ignores are left out and counted, by pattern kind', async () => {
+  const start = join(base, 'ignore-start');
+  mkdirSync(start, { recursive: true });
+  writeFileSync(join(start, '.gitignore'), 'node_modules/\n*.log\nlog[12].txt\ncache/\n');
+  writeFileSync(join(start, 'keep.txt'), 'one\n');
+  const tool = join(base, 'ignore-tool');
+  cpSync(start, tool, { recursive: true });
+  mkdirSync(join(tool, 'node_modules', 'a'), { recursive: true });
+  writeFileSync(join(tool, 'node_modules', 'a', 'x.js'), 'x\n');
+  writeFileSync(join(tool, 'node_modules', 'b.js'), 'y\n');
+  writeFileSync(join(tool, 'debug.log'), 'noise\n');
+  writeFileSync(join(tool, 'log1.txt'), 'noise\n');
+  writeFileSync(join(tool, 'log3.txt'), 'real\n');
+  writeFileSync(join(tool, 'cache'), 'a file, not a folder\n');
+  const { makeChange } = await import('../runner/change.mjs');
+  const change = makeChange(start, tool);
+  assert.match(change, /node_modules \(2 files\)/);
+  assert.match(change, /\(top level\) \(2 files\)/);
+  assert.match(change, /; 4 files in all\./);
+  assert.match(change, /\+\+\+ b\/log3\.txt/);
+  assert.match(change, /\+\+\+ b\/cache/);
+  assert.doesNotMatch(change, /b\/log1\.txt|b\/debug\.log|b\/node_modules/);
+});
