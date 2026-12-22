@@ -90,6 +90,23 @@ test('a set-up that always fails says the set-up failed, not the tests', async (
   assert.doesNotMatch(point(result, 1).reason, /tests? (failed|ran past)|exit code/i);
 });
 
+test('only ignored files that start/ lacks are dropped from a copy, and * stops at the dot of its pattern', async () => {
+  const job = makeJob([['node', 'sample-check.mjs']]);
+  writeFileSync(join(job, 'start', '.gitignore'), 'node_modules/\n*.tmp\n');
+  writeFileSync(join(job, 'start', 'tracked.tmp'), 'in start');
+  writeFileSync(
+    join(job, 'start', 'sample-check.mjs'),
+    `import { existsSync } from 'node:fs';\n` +
+      `const ok = existsSync('tracked.tmp') && !existsSync('extra.tmp') && existsSync('keeptmp');\n` +
+      `process.exit(ok ? 0 : 3);\n`,
+  );
+  const folder = toolFolder(job);
+  writeFileSync(join(folder, 'extra.tmp'), 'placed by the tool');
+  writeFileSync(join(folder, 'keeptmp'), 'not matched by *.tmp');
+  const result = await grade(job, folder);
+  assert.notEqual(point(result, 1).runs[0].ended, 'set-up failed');
+});
+
 test('a set-up that fails once and then passes lets the change finish', async () => {
   const marker = join(base, `setup-marker-${process.pid}.txt`);
   const script = installScript(
