@@ -79,8 +79,10 @@ test('a finished run: the tool is only on the inner network, never sees the key,
   const result = await first.promise();
   const { calls } = first.docker;
 
-  const nets = calls.filter((c) => c.fn === 'createNetwork');
-  assert.equal(nets.length, 2);
+  // the tool's two networks come first; grading in its own container adds two more after
+  const allNets = calls.filter((c) => c.fn === 'createNetwork');
+  assert.equal(allNets.length, 4);
+  const nets = allNets.slice(0, 2);
   const inner = nets.find((n) => n.internal);
   const outer = nets.find((n) => !n.internal);
   assert.ok(inner && outer);
