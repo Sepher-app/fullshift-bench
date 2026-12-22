@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runTool } from '../runner/run-tool.mjs';
 import connector from './stand-ins/tool-connector.mjs';
+
+// Loaded inside each run so a missing module fails each test, not the whole file.
+const runTool = async (options) => (await import('../runner/run-tool.mjs')).runTool(options);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const work = path.join(here, '.work', `run-tool-${process.pid}`);
