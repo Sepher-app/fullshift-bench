@@ -118,6 +118,44 @@ test('tool names and trace folders never reach the maker', async () => {
   assert.doesNotMatch(received[0], /OpenCode|Claude|\.claude|settings\.json|Co-Authored/i);
 });
 
+test('what every tool leaves behind, and a file named after a tool, never reaches the maker', async () => {
+  const folder = toolFolder({
+    files: {
+      '.sepher/log.txt': 'sepher was here\n',
+      '.opencode/config.json': '{}\n',
+      '.cline/rules.md': 'rules\n',
+      '.t3code/state.json': '{}\n',
+      'sample-by-claude-code.md': 'plain notes\n\nGenerated with [Claude Code](https://claude.com/claude-code)\n',
+    },
+  });
+  const { result, received } = await grade(folder, answer('VERDICT: MERGE\nREASON: Fine.'));
+  assert.equal(result.finished, true);
+  assert.equal(received.length, 1);
+  assert.doesNotMatch(received[0], /sepher|opencode|cline|t3code|claude/i);
+});
+
+test('a tool name inside the job request never reaches the maker either', async () => {
+  const maker = await startFakeModelMaker(answer('VERDICT: MERGE\nREASON: Fine.'));
+  try {
+    const job = { ...readJob(jobFolder), request: 'Ask OpenCode style: add twice(n), n doubled.' };
+    const reviewer = makeReviewer({ address: maker.url, key: KEY, model: 'test-model' });
+    const result = await gradeRun({ job, folder: toolFolder(), reviewer, env, testLimitMs: 60000, workDir });
+    assert.equal(result.finished, true);
+    assert.equal(maker.received.length, 1);
+    assert.doesNotMatch(maker.received[0].body, /opencode/i);
+  } finally {
+    await maker.close();
+  }
+});
+
+test('a change too long to send whole needs a person and sends nothing', async () => {
+  const folder = toolFolder({ files: { 'sample-big.txt': 'x'.repeat(200000) + '\n' } });
+  const { result, received } = await grade(folder, answer('VERDICT: MERGE\nREASON: Fine.'));
+  assert.equal(result.finished, false);
+  assert.equal(result.needsPerson, true);
+  assert.equal(received.length, 0);
+});
+
 test('a change that fails point 1 sends nothing to the maker', async () => {
   const folder = toolFolder();
   writeFileSync(
