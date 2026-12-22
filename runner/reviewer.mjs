@@ -48,7 +48,7 @@ export function makeReviewer({ address, key, model, maxChangeChars = 150000, lim
         },
         body: JSON.stringify({
           model,
-          max_tokens: 400,
+          max_tokens: 8000,
           stream: false,
           system: SYSTEM,
           messages: [{ role: 'user', content: user }],
@@ -61,6 +61,9 @@ export function makeReviewer({ address, key, model, maxChangeChars = 150000, lim
         data = await res.json()
       } catch {
         return person('The model maker sent an answer that could not be read, so a person must look.')
+      }
+      if (data?.stop_reason === 'max_tokens') {
+        return person('The model ran out of room before it finished its answer, so a person must look.')
       }
       const blocks = Array.isArray(data?.content) ? data.content : []
       const text = blocks

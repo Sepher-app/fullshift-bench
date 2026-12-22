@@ -22,14 +22,15 @@ export const files = [
   'CLAUDE.local.md', 'opencode.json', '.clinerules', '.mcp.json',
 ];
 
-// Case-insensitive patterns; a line holding one of these is dropped.
-const toolPattern = names
-  .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-  .join('|');
+// Case-insensitive patterns. A line is dropped only when it is nothing but an
+// attribution: a comment or a trailer. A line of code is never dropped; in it
+// only the tool's name is replaced.
+const COMMENT_START = '(?:\\/\\/+|#+|\\/\\*+|\\*+|<!--|--|;+|>+)?';
 export const lines = [
-  new RegExp(`generated\\s+(with|by)\\b.*(${toolPattern}|\\bPi\\b|claude)`, 'i'),
-  /^\s*co-authored-by:/i,
-  /generated\s+(with|by)/i,
+  // a co-author trailer, bare or as a comment
+  new RegExp(`^\\s*${COMMENT_START}\\s*co-authored-by:`, 'i'),
+  // "Generated with ...": nothing before it but a comment mark, emoji or markdown marks
+  new RegExp(`^\\s*${COMMENT_START}[\\s*_\\[\\p{Extended_Pictographic}\\uFE0F]*generated\\s+(?:with|by)\\b`, 'iu'),
 ];
 
 const nameRegex = new RegExp(
@@ -40,14 +41,22 @@ const nameRegex = new RegExp(
 );
 const piRegex = /(?<![\w.])Pi(?![\w])/g;
 
+const replaceNames = (s) => s.replace(nameRegex, '[tool]').replace(piRegex, '[tool]');
+
+// An attribution line names a tool and has no code after a closing comment mark.
+function isAttribution(line) {
+  if (lines[0].test(line)) return true;
+  if (!lines[1].test(line)) return false;
+  if (/(?:\*\/|-->)\s*[^\s*/]/.test(line)) return false;
+  return replaceNames(line) !== line || /claude/i.test(line);
+}
+
 export function scrubText(text) {
-  const kept = String(text)
+  return String(text)
     .split('\n')
-    .filter((line) => !lines.some((re) => re.test(line)));
-  return kept
-    .join('\n')
-    .replace(nameRegex, '[tool]')
-    .replace(piRegex, '[tool]');
+    .filter((line) => !isAttribution(line))
+    .map(replaceNames)
+    .join('\n');
 }
 
 export function isTrace(relPath) {

@@ -1,4 +1,5 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { isTrace } from './tool-traces.mjs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { readJob } from './job.mjs';
@@ -52,30 +53,90 @@ function copyFile(from, to) {
   cpSync(from, to);
 }
 
+/** Top-most entries of root (not following links) whose path is a tool trace. */
+function traceEntries(root) {
+  const out = [];
+  const walk = (dir, rel) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === '.git') continue;
+      const r = rel ? `${rel}/${entry.name}` : entry.name;
+      if (isTrace(r)) out.push(r);
+      else if (entry.isDirectory()) walk(join(dir, entry.name), r);
+    }
+  };
+  if (existsSync(root)) walk(root, '');
+  return out;
+}
+
+/** What the change leaves out as a trace is not in the copy either, unless start/ had it. */
+function cleanTraces(copy, startFolder) {
+  for (const rel of traceEntries(copy)) rmSync(join(copy, rel), { recursive: true, force: true });
+  for (const rel of traceEntries(startFolder)) {
+    mkdirSync(dirname(join(copy, rel)), { recursive: true });
+    cpSync(join(startFolder, rel), join(copy, rel), { recursive: true, force: true, verbatimSymlinks: true });
+  }
+}
+
 export async function gradeRun({ job, folder, reviewer, env, testLimitMs = 600000, workDir = tmpdir() }) {
   const spec = typeof job === 'string' ? readJob(job) : job;
   const common = { folder, env, limitMs: testLimitMs, workDir };
   const startFiles = listTestFiles(spec.start, spec.testFiles);
   const hiddenFiles = new Set(listTestFiles(spec.hidden, spec.testFiles));
+
+  // Every test file as it was in start/ (or in hidden/ when it has it, unless
+  // `startOnly`); files added to the test settings and tests are removed.
+  const putTestFilesBack = (copy, startOnly) => {
+    const putBack = [];
+    const removed = [];
+    const original = new Set(startFiles);
+    for (const rel of startFiles) {
+      const source = hiddenFiles.has(rel) && !startOnly ? join(spec.hidden, rel) : join(spec.start, rel);
+      const target = join(copy, rel);
+      const same = existsSync(target) && readFileSync(target).equals(readFileSync(source));
+      if (!same) {
+        copyFile(source, target);
+        putBack.push(rel);
+      }
+    }
+    for (const rel of listTestFiles(copy, spec.testFiles)) {
+      if (original.has(rel)) continue;
+      if (hiddenFiles.has(rel) && !startOnly) {
+        copyFile(join(spec.hidden, rel), join(copy, rel));
+        putBack.push(rel);
+      } else {
+        rmSync(join(copy, rel), { force: true });
+        if (!hiddenFiles.has(rel)) removed.push(rel);
+      }
+    }
+    return { putBack, removed };
+  };
+  const filesNote = ({ putBack, removed }) => {
+    const parts = [];
+    if (putBack?.length) parts.push(`put back as they were: ${putBack.join(', ')}`);
+    if (removed?.length) parts.push(`removed because they were added: ${removed.join(', ')}`);
+    return parts.length ? ` Test files ${parts.join('; ')}.` : '';
+  };
   const points = [];
 
-  // Point 1: the tool's folder with hidden/ laid over it, hidden tests run.
+  // Point 1: the tool's folder with test files put back, then hidden/ laid over it.
   {
     const r = await runWithRerun({
       ...common,
       command: spec.hiddenTests,
       prepare: (copy) => {
+        cleanTraces(copy, spec.start);
+        const notes = putTestFilesBack(copy, true);
         cpSync(spec.hidden, copy, { recursive: true, force: true });
-        return {};
+        return notes;
       },
     });
     points.push({
       point: 1,
       name: NAMES[1],
       passed: r.passed,
-      reason: r.passed
+      reason: (r.passed
         ? 'The hidden tests pass.'
-        : `The hidden tests ${describeRun(r.runs[r.runs.length - 1])}.`,
+        : `The hidden tests ${describeRun(r.runs[r.runs.length - 1])}.`) + filesNote(r.notes),
       runs: r.runs,
     });
   }
@@ -86,35 +147,11 @@ export async function gradeRun({ job, folder, reviewer, env, testLimitMs = 60000
       ...common,
       command: spec.oldTests,
       prepare: (copy) => {
-        const putBack = [];
-        const removed = [];
-        const original = new Set(startFiles);
-        for (const rel of startFiles) {
-          const source = hiddenFiles.has(rel) ? join(spec.hidden, rel) : join(spec.start, rel);
-          const target = join(copy, rel);
-          const same = existsSync(target) && readFileSync(target).equals(readFileSync(source));
-          if (!same) {
-            copyFile(source, target);
-            putBack.push(rel);
-          }
-        }
-        for (const rel of listTestFiles(copy, spec.testFiles)) {
-          if (original.has(rel)) continue;
-          if (hiddenFiles.has(rel)) {
-            copyFile(join(spec.hidden, rel), join(copy, rel));
-            putBack.push(rel);
-          } else {
-            rmSync(join(copy, rel), { force: true });
-            removed.push(rel);
-          }
-        }
-        return { putBack, removed };
+        cleanTraces(copy, spec.start);
+        return putTestFilesBack(copy, false);
       },
     });
-    const parts = [];
-    if (r.notes.putBack?.length) parts.push(`put back as they were: ${r.notes.putBack.join(', ')}`);
-    if (r.notes.removed?.length) parts.push(`removed because they were added: ${r.notes.removed.join(', ')}`);
-    const extra = parts.length ? ` Test files ${parts.join('; ')}.` : '';
+    const extra = filesNote(r.notes);
     points.push({
       point: 2,
       name: NAMES[2],

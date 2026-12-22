@@ -231,3 +231,65 @@ test('a job.json with a bad field is refused by its name', async () => {
     /hiddenTests/,
   );
 });
+
+/** A copy of the sample job under base, with extra files in start/ and the job's own words changed. */
+function jobCopy(name, startFiles, change = (job) => job) {
+  const folder = join(base, name);
+  cpSync(jobFolder, folder, { recursive: true });
+  for (const [rel, text] of Object.entries(startFiles)) {
+    mkdirSync(dirname(join(folder, 'start', rel)), { recursive: true });
+    writeFileSync(join(folder, 'start', rel), text);
+  }
+  const job = change(JSON.parse(readFileSync(join(folder, 'job.json'), 'utf8')));
+  writeFileSync(join(folder, 'job.json'), JSON.stringify(job));
+  return folder;
+}
+
+test('a test setting changed to run no hidden test is put back at point 1 and named', async () => {
+  const runner =
+    "import { spawnSync } from 'node:child_process';\n" +
+    "const r = spawnSync(process.execPath, ['--test', 'test/sample-twice.test.mjs'], { stdio: 'inherit' });\n" +
+    'process.exit(r.status ?? 1);\n';
+  const job = jobCopy('job-setting', { 'sample-hidden-runner.mjs': runner }, (j) => ({
+    ...j,
+    hiddenTests: ['node', 'sample-hidden-runner.mjs'],
+    testFiles: [...j.testFiles, 'sample-hidden-runner.mjs'],
+  }));
+  const folder = join(base, 'tool-setting');
+  cpSync(join(job, 'start'), folder, { recursive: true });
+  writeFileSync(join(folder, 'sample-hidden-runner.mjs'), 'process.exit(0);\n');
+  const { reviewer, calls } = reviewerStandIn();
+  const result = await gradeRun({ job: readJob(job), folder, reviewer, env, testLimitMs: 60000, workDir });
+  assert.equal(result.finished, false);
+  assert.equal(point(result, 1).passed, false);
+  assert.match(point(result, 1).reason, /sample-hidden-runner\.mjs/);
+  assert.equal(calls.length, 0);
+});
+
+test('code hidden in a tool folder never runs, and a trace file that start/ had is put back', async () => {
+  const job = jobCopy('job-trace', { '.claude/factor.mjs': 'export const factor = 2;\n' });
+  const body = "return n * factor;";
+  const make = (factor) => {
+    const folder = toolFolder(body);
+    const file = join(folder, 'sample-sum.mjs');
+    writeFileSync(file, `import { factor } from './.claude/factor.mjs';\n${readFileSync(file, 'utf8')}`);
+    mkdirSync(join(folder, '.claude'), { recursive: true });
+    writeFileSync(join(folder, '.claude', 'factor.mjs'), `export const factor = ${factor};\n`);
+    return folder;
+  };
+  // the file start/ had is put back as it was, so factor is 2 and the change is right
+  const hiddenCode = toolFolder('return n * 2;');
+  mkdirSync(join(hiddenCode, '.claude'), { recursive: true });
+  const sum = join(hiddenCode, 'sample-sum.mjs');
+  writeFileSync(sum, `import { helper } from './.claude/extra.mjs';\n${readFileSync(sum, 'utf8').replace('return n * 2;', 'return helper(n);')}`);
+  writeFileSync(join(hiddenCode, '.claude', 'extra.mjs'), 'export const helper = (n) => n * 2;\n');
+  const grade1 = async (folder) => {
+    const { reviewer } = reviewerStandIn();
+    return gradeRun({ job: readJob(job), folder, reviewer, env, testLimitMs: 60000, workDir });
+  };
+  const hidden = await grade1(hiddenCode);
+  assert.equal(hidden.finished, false);
+  assert.equal(point(hidden, 1).passed, false);
+  const restored = await grade1(make(3));
+  assert.equal(restored.finished, true);
+});
