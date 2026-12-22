@@ -39,6 +39,10 @@ if (a === 'version') {
 } else if (a === 'network' && b === 'create') {
   state.networks.push({ name: argv[argv.length - 1], labels: option('--label') });
   save();
+} else if (a === 'exec') {
+  console.log('exec-output');
+} else if (a === 'wait') {
+  console.log('7');
 } else if (a === 'ps') {
   console.log(listed('containers').join('\n'));
 } else if (a === 'network' && b === 'ls') {
