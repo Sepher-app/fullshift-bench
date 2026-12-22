@@ -99,7 +99,7 @@ export async function startCostMeter({ upstream, key, prices, moneyStopUsd, logF
         },
         (up) => {
           const copy = []
-          const ok = up.statusCode >= 200 && up.statusCode < 300
+          const ok = Math.trunc(up.statusCode / 100) === 2
           const upHeaders = {}
           for (const [k, v] of Object.entries(up.headers)) {
             if (k === 'content-length' || k === 'transfer-encoding' || k === 'connection') continue
@@ -109,7 +109,7 @@ export async function startCostMeter({ upstream, key, prices, moneyStopUsd, logF
           if (ok) res.writeHead(up.statusCode, upHeaders)
           up.on('data', (c) => {
             copy.push(c)
-            if (ok) res.write(key && c.includes(key) ? clean(c.toString('utf8')) : c)
+            if (ok) res.write(c.includes(key) ? clean(c.toString('utf8')) : c)
           })
           up.on('error', () => res.destroy())
           up.on('end', () => {
