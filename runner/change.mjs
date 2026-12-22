@@ -1,0 +1,168 @@
+// The change between two folders as unified diff text. Never writes into either folder.
+import fs from 'node:fs';
+import path from 'node:path';
+import { isTrace, scrubText } from './tool-traces.mjs';
+
+const MAX_BYTES = 4 * 1024 * 1024;
+const CONTEXT = 3;
+const MAX_EDIT_STEPS = 2000; // past this a file is shown as fully replaced
+
+function listFiles(root) {
+  const out = [];
+  const walk = (dir, rel) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === '.git') continue;
+      const r = rel ? `${rel}/${entry.name}` : entry.name;
+      if (isTrace(r)) continue;
+      if (entry.isDirectory()) walk(path.join(dir, entry.name), r);
+      else if (entry.isFile()) out.push(r);
+    }
+  };
+  if (fs.existsSync(root)) walk(root, '');
+  return out;
+}
+
+function readSide(full) {
+  if (full === null) return { missing: true };
+  const size = fs.statSync(full).size;
+  if (size > MAX_BYTES) return { binary: true };
+  const buf = fs.readFileSync(full);
+  if (buf.includes(0)) return { binary: true };
+  return { text: buf.toString('utf8') };
+}
+
+function splitLines(text) {
+  if (text === '') return [];
+  const parts = text.split('\n');
+  if (parts[parts.length - 1] === '') parts.pop();
+  return parts;
+}
+
+// Myers shortest edit script; returns ops [{t:' '|'-'|'+', s}] or null if too long.
+function diffLines(a, b) {
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA--; endB--; }
+  const x = a.slice(start, endA);
+  const y = b.slice(start, endB);
+  const ops = [];
+  for (let i = 0; i < start; i++) ops.push({ t: ' ', s: a[i] });
+  const mid = myers(x, y);
+  if (mid === null) {
+    for (const s of x) ops.push({ t: '-', s });
+    for (const s of y) ops.push({ t: '+', s });
+  } else {
+    ops.push(...mid);
+  }
+  for (let i = endA; i < a.length; i++) ops.push({ t: ' ', s: a[i] });
+  return ops;
+}
+
+function myers(a, b) {
+  const n = a.length;
+  const m = b.length;
+  if (n === 0) return b.map((s) => ({ t: '+', s }));
+  if (m === 0) return a.map((s) => ({ t: '-', s }));
+  const max = Math.min(n + m, MAX_EDIT_STEPS);
+  const offset = max + 1;
+  let v = new Int32Array(2 * max + 3);
+  const trace = [];
+  let found = -1;
+  for (let d = 0; d <= max && found < 0; d++) {
+    trace.push(v.slice());
+    for (let k = -d; k <= d; k += 2) {
+      let xx;
+      if (k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1])) xx = v[offset + k + 1];
+      else xx = v[offset + k - 1] + 1;
+      let yy = xx - k;
+      while (xx < n && yy < m && a[xx] === b[yy]) { xx++; yy++; }
+      v[offset + k] = xx;
+      if (xx >= n && yy >= m) { found = d; break; }
+    }
+  }
+  if (found < 0) return null;
+  const ops = [];
+  let xx = n;
+  let yy = m;
+  for (let d = found; d > 0; d--) {
+    const vv = trace[d];
+    const k = xx - yy;
+    let prevK;
+    if (k === -d || (k !== d && vv[offset + k - 1] < vv[offset + k + 1])) prevK = k + 1;
+    else prevK = k - 1;
+    const prevX = vv[offset + prevK];
+    const prevY = prevX - prevK;
+    while (xx > prevX && yy > prevY) { ops.push({ t: ' ', s: a[xx - 1] }); xx--; yy--; }
+    if (xx === prevX) { ops.push({ t: '+', s: b[yy - 1] }); yy--; }
+    else { ops.push({ t: '-', s: a[xx - 1] }); xx--; }
+  }
+  while (xx > 0 && yy > 0) { ops.push({ t: ' ', s: a[xx - 1] }); xx--; yy--; }
+  return ops.reverse();
+}
+
+function hunks(ops) {
+  const changed = [];
+  ops.forEach((op, i) => { if (op.t !== ' ') changed.push(i); });
+  if (changed.length === 0) return [];
+  const ranges = [];
+  let from = Math.max(0, changed[0] - CONTEXT);
+  let to = Math.min(ops.length, changed[0] + CONTEXT + 1);
+  for (const i of changed.slice(1)) {
+    if (i - CONTEXT <= to) to = Math.min(ops.length, i + CONTEXT + 1);
+    else {
+      ranges.push([from, to]);
+      from = Math.max(0, i - CONTEXT);
+      to = Math.min(ops.length, i + CONTEXT + 1);
+    }
+  }
+  ranges.push([from, to]);
+  // line numbers at each op index
+  const aAt = [];
+  const bAt = [];
+  let la = 1;
+  let lb = 1;
+  for (const op of ops) {
+    aAt.push(la);
+    bAt.push(lb);
+    if (op.t !== '+') la++;
+    if (op.t !== '-') lb++;
+  }
+  return ranges.map(([f, t]) => {
+    const slice = ops.slice(f, t);
+    const aLen = slice.filter((o) => o.t !== '+').length;
+    const bLen = slice.filter((o) => o.t !== '-').length;
+    const aStart = aLen === 0 ? aAt[f] - 1 : aAt[f];
+    const bStart = bLen === 0 ? bAt[f] - 1 : bAt[f];
+    const head = `@@ -${aStart},${aLen} +${bStart},${bLen} @@`;
+    return [head, ...slice.map((o) => o.t + o.s)].join('\n');
+  });
+}
+
+export function makeChange(startFolder, toolFolder) {
+  const startFiles = new Set(listFiles(startFolder));
+  const toolFiles = new Set(listFiles(toolFolder));
+  const all = [...new Set([...startFiles, ...toolFiles])].sort();
+  const parts = [];
+  for (const rel of all) {
+    const left = readSide(startFiles.has(rel) ? path.join(startFolder, rel) : null);
+    const right = readSide(toolFiles.has(rel) ? path.join(toolFolder, rel) : null);
+    const aName = left.missing ? '/dev/null' : `a/${rel}`;
+    const bName = right.missing ? '/dev/null' : `b/${rel}`;
+    if (left.binary || right.binary) {
+      if (!left.missing && !right.missing && left.binary && right.binary
+        && fs.readFileSync(path.join(startFolder, rel)).equals(fs.readFileSync(path.join(toolFolder, rel)))) continue;
+      parts.push(`--- ${aName}\n+++ ${bName}\nBinary file ${rel} changed (binary or too large to show)`);
+      continue;
+    }
+    const a = splitLines(left.text ?? '');
+    const b = splitLines(right.text ?? '');
+    if (!left.missing && !right.missing && left.text === right.text) continue;
+    const hs = hunks(diffLines(a, b));
+    if (hs.length === 0 && !left.missing && !right.missing) continue;
+    parts.push([`--- ${aName}`, `+++ ${bName}`, ...hs].join('\n'));
+  }
+  if (parts.length === 0) return '';
+  return scrubText(parts.join('\n') + '\n');
+}
