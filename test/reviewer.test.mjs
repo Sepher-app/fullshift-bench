@@ -55,6 +55,22 @@ test('an unreadable answer is never a yes', async () => {
   assert.equal(r.verdict, 'person')
 })
 
+test('each unreadable answer is refused with the reason that fits it', async () => {
+  const cases = [
+    [answer('Looks good.'), /fixed form/],
+    [answer('VERDICT: MERGE'), /no reason/],
+    [answer('VERDICT: MERGE\nREASON:   '), /no reason/],
+    [answer('VERDICT: MERGE\nREASON: fine\nVERDICT: NO'), /more than one verdict/],
+  ]
+  for (const [reply, expected] of cases) {
+    await withMaker(reply, async (maker) => {
+      const r = await ask(maker)({ request: 'q', change: '+x' })
+      assert.equal(r.verdict, 'person')
+      assert.match(r.reason, expected)
+    })
+  }
+})
+
 test('a change over the limit is not sent at all', async () => {
   await withMaker(answer('VERDICT: MERGE\nREASON: ok'), async (maker) => {
     const r = await ask(maker, { maxChangeChars: 20 })({ request: 'q', change: 'x'.repeat(21) })
