@@ -7,15 +7,109 @@ const MAX_BYTES = 4 * 1024 * 1024;
 const CONTEXT = 3;
 const MAX_EDIT_STEPS = 2000; // past this a file is shown as fully replaced
 
-function listFiles(root) {
+// ---- .gitignore of start/ (a small reader: *, **, ?, [..], !, a leading or trailing /) ----
+
+function globToRegex(glob) {
+  let re = '';
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === '*') {
+      if (glob[i + 1] === '*') {
+        i++;
+        if (glob[i + 1] === '/') { i++; re += '(?:.*/)?'; } else re += '.*';
+      } else re += '[^/]*';
+    } else if (c === '?') re += '[^/]';
+    else if (c === '[') {
+      const end = glob.indexOf(']', i + 2);
+      if (end < 0) re += '\\[';
+      else { re += `[${glob.slice(i + 1, end).replace(/^!/, '^').replace(/\\/g, '\\\\')}]`; i = end; }
+    } else if (c === '\\' && i + 1 < glob.length) re += glob[++i].replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+    else re += c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  }
+  return re;
+}
+
+function readIgnoreRules(startFolder) {
+  const byDir = new Map();
+  const walk = (dir, rel) => {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === '.git') continue;
+      const r = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(path.join(dir, entry.name), r);
+      else if (entry.isFile() && entry.name === '.gitignore') {
+        const rules = [];
+        for (let line of fs.readFileSync(path.join(dir, entry.name), 'utf8').split(/\r?\n/)) {
+          line = line.replace(/(?<!\\)\s+$/, '');
+          if (line === '' || line.startsWith('#')) continue;
+          const negate = line.startsWith('!');
+          if (negate) line = line.slice(1);
+          const dirOnly = line.endsWith('/');
+          if (dirOnly) line = line.slice(0, -1);
+          const anchored = line.includes('/');
+          line = line.replace(/^\//, '');
+          if (line === '') continue;
+          rules.push({ negate, dirOnly, re: new RegExp(`^${anchored ? '' : '(?:.*/)?'}${globToRegex(line)}$`) });
+        }
+        byDir.set(rel, rules);
+      }
+    }
+  };
+  walk(startFolder, '');
+  return byDir;
+}
+
+function makeIgnored(byDir) {
+  const self = (rel, isDir) => {
+    const parts = rel.split('/');
+    let verdict = false;
+    for (let depth = 0; depth < parts.length; depth++) {
+      const dir = parts.slice(0, depth).join('/');
+      const rules = byDir.get(dir);
+      if (!rules) continue;
+      const sub = parts.slice(depth).join('/');
+      for (const rule of rules) {
+        if (rule.dirOnly && !isDir) continue;
+        if (rule.re.test(sub)) verdict = !rule.negate;
+      }
+    }
+    return verdict;
+  };
+  return (rel, isDir) => {
+    const parts = rel.split('/');
+    for (let n = 1; n < parts.length; n++) if (self(parts.slice(0, n).join('/'), true)) return true;
+    return self(rel, isDir);
+  };
+}
+
+function countAll(dir) {
+  let n = 0;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) n += countAll(path.join(dir, entry.name));
+    else n++;
+  }
+  return n;
+}
+
+/**
+ * Files (and symbolic links) under root, without traces. With `skip`, an entry that
+ * skip(rel, isDir) names is left out and counted in `leftOut` by its top folder.
+ */
+function listFiles(root, skip, leftOut) {
   const out = [];
   const walk = (dir, rel) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (entry.name === '.git') continue;
       const r = rel ? `${rel}/${entry.name}` : entry.name;
       if (isTrace(r)) continue;
-      if (entry.isDirectory()) walk(path.join(dir, entry.name), r);
-      else if (entry.isFile()) out.push(r);
+      const isDir = entry.isDirectory();
+      if (skip && skip(r, isDir)) {
+        const top = r.includes('/') ? r.split('/')[0] : '(top level)';
+        leftOut.set(top, (leftOut.get(top) ?? 0) + (isDir ? countAll(path.join(dir, entry.name)) : 1));
+        continue;
+      }
+      if (isDir) walk(path.join(dir, entry.name), r);
+      else if (entry.isFile() || entry.isSymbolicLink()) out.push(r);
     }
   };
   if (fs.existsSync(root)) walk(root, '');
@@ -24,6 +118,7 @@ function listFiles(root) {
 
 function readSide(full) {
   if (full === null) return { missing: true };
+  if (fs.lstatSync(full).isSymbolicLink()) return { text: `[symbolic link to ${fs.readlinkSync(full)}]\n` };
   const size = fs.statSync(full).size;
   if (size > MAX_BYTES) return { binary: true };
   const buf = fs.readFileSync(full);
@@ -141,8 +236,13 @@ function hunks(ops) {
 }
 
 export function makeChange(startFolder, toolFolder) {
+  const ignored = makeIgnored(readIgnoreRules(startFolder));
+  const inStart = (rel) => {
+    try { fs.lstatSync(path.join(startFolder, rel)); return true; } catch { return false; }
+  };
+  const leftOut = new Map();
   const startFiles = new Set(listFiles(startFolder));
-  const toolFiles = new Set(listFiles(toolFolder));
+  const toolFiles = new Set(listFiles(toolFolder, (rel, isDir) => ignored(rel, isDir) && !inStart(rel), leftOut));
   const all = [...new Set([...startFiles, ...toolFiles])].sort();
   const parts = [];
   for (const rel of all) {
@@ -163,6 +263,11 @@ export function makeChange(startFolder, toolFolder) {
     const hs = hunks(diffLines(a, b));
     if (hs.length === 0 && !left.missing && !right.missing) continue;
     parts.push([`--- ${aName}`, `+++ ${bName}`, ...hs].join('\n'));
+  }
+  if (leftOut.size > 0) {
+    const total = [...leftOut.values()].reduce((a, b) => a + b, 0);
+    const where = [...leftOut].map(([top, n]) => `${top} (${n} ${n === 1 ? 'file' : 'files'})`).join(', ');
+    parts.unshift(`Left out because the project's .gitignore ignores them: ${where}; ${total} ${total === 1 ? 'file' : 'files'} in all.`);
   }
   if (parts.length === 0) return '';
   return scrubText(parts.join('\n') + '\n');

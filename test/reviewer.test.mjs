@@ -103,3 +103,19 @@ test('the request carries key, model and the change as material, and the key sta
     assert.ok(!JSON.stringify(r).includes(KEY))
   })
 })
+
+test('an answer cut off at the token limit is left to a person even when its text looks like a yes', async () => {
+  const cut = { status: 200, json: { stop_reason: 'max_tokens', content: [{ type: 'text', text: 'VERDICT: MERGE\nREASON: looks fine' }] } }
+  await withMaker(cut, async (maker) => {
+    const r = await ask(maker)({ request: 'q', change: '+x' })
+    assert.equal(r.verdict, 'person')
+    assert.match(r.reason, /ran out of room/)
+  })
+})
+
+test('the request leaves room for a model that thinks first', async () => {
+  await withMaker(answer('VERDICT: MERGE\nREASON: fine'), async (maker) => {
+    await ask(maker)({ request: 'q', change: '+x' })
+    assert.equal(JSON.parse(maker.received[0].body).max_tokens, 8000)
+  })
+})
