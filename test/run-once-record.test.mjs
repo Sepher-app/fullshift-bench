@@ -258,14 +258,17 @@ function linkOrSkip(target, path) {
   }
 }
 
-test('a link that ends nowhere inside the folder is not a link that leads out, and a missing path does not end inside', () => {
+test('a link that ends nowhere inside the folder is not a link that leads out, and a missing path does not end inside', (t) => {
   const dir = scratch();
   const root = join(dir, 'root');
   mkdirSync(root);
   assert.equal(endsInside(root, join(root, 'missing')), false);
   assert.equal(endsInside(root, root), true);
   assert.equal(endsInside(root, dir), false);
-  if (!linkOrSkip('nowhere-at-all', join(root, 'dangling'))) return;
+  if (!linkOrSkip('nowhere-at-all', join(root, 'dangling'))) {
+    t.diagnostic('this computer gives no right to make links: the link part is checked only where it does, as on GitHub');
+    return;
+  }
   assert.deepEqual(linksLeadingOutside(root), []);
   if (!linkOrSkip('..', join(root, 'up'))) return;
   assert.deepEqual(linksLeadingOutside(root), ['up']);
