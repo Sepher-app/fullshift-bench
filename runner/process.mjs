@@ -52,9 +52,12 @@ function quote(arg) {
   return `"${arg.replace(/(\\+)$/, '$1$1')}"`;
 }
 
-export function startProgram(program, args, { cwd, env }) {
+// `uid` and `gid` (not on Windows) start the program as another user.
+export function startProgram(program, args, { cwd, env, uid, gid }) {
   const file = find(program, cwd, env);
   const options = { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true };
+  if (!isWin && uid !== undefined) options.uid = uid;
+  if (!isWin && gid !== undefined) options.gid = gid;
   if (isWin && /\.(cmd|bat)$/i.test(file)) {
     for (const a of args) {
       if (/["&|<>^%!\r\n]/.test(a)) throw new Error(`Argument not allowed for ${program}: ${a}`);

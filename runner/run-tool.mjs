@@ -11,11 +11,11 @@ function safeWrite(child, text) {
   child.stdin.write(text);
 }
 
-async function readVersion(connector, folder, env) {
+async function readVersion(connector, folder, env, user) {
   const { program, args, read } = connector.version;
   let child;
   try {
-    child = startProgram(program, args, { cwd: folder, env });
+    child = startProgram(program, args, { cwd: folder, env, ...user });
   } catch {
     return null;
   }
@@ -39,9 +39,10 @@ async function readVersion(connector, folder, env) {
   }
 }
 
-export async function runTool({ connector, folder, request, limitMs, env }) {
+// `user` ({ uid, gid }) starts the tool's programs as that user.
+export async function runTool({ connector, folder, request, limitMs, env, user }) {
   const startMs = Date.now();
-  const version = await readVersion(connector, folder, env);
+  const version = await readVersion(connector, folder, env, user);
 
   const questions = [];
   let answered = 0;
@@ -66,7 +67,7 @@ export async function runTool({ connector, folder, request, limitMs, env }) {
   try {
     const { program, args, input } = connector.start({ request });
     startInput = input;
-    child =startProgram(program, args, { cwd: folder, env });
+    child = startProgram(program, args, { cwd: folder, env, ...user });
   } catch (e) {
     crashed = true;
     output += String(e?.message ?? e);

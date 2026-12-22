@@ -2,7 +2,7 @@
 // container is on a network with no way out. Everything made for the run carries the run id and is
 // taken away at the end, also after a crash, a throw or an abort.
 import { randomBytes } from 'node:crypto';
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as realDocker from './docker.mjs';
@@ -10,7 +10,7 @@ import { names } from './docker.mjs';
 import { readJob } from './job.mjs';
 import { makeChange } from './change.mjs';
 import { NAMES, reviewPoint } from './grade.mjs';
-import { gradeInContainer } from './grader-container.mjs';
+import { gradeInContainer, limitsOf, proxyEnv } from './grader-container.mjs';
 import { KINDS } from './meter-usage.mjs';
 import { startProgram, endTree } from './process.mjs';
 
@@ -25,6 +25,9 @@ const STOPS = {
 const DEFAULT_IMAGES = { tool: 'fullshift-tool:latest', gate: 'fullshift-gate:latest' };
 const READY_WAIT_MS = 120000;
 const TOOL_GRACE_MS = 5000;
+const SETUP_LIMIT_MS = 30 * 60000;
+const RECORD_MARK = 'FULLSHIFT_RECORD ';
+const MAX_BOX_OUTPUT = 1000000;
 const FIXED_DATE = '2020-01-01T00:00:00Z';
 const KEEP_ALIVE = ['node', '-e', 'setInterval(() => {}, 1000)'];
 
@@ -85,18 +88,48 @@ async function makeRepository(folder) {
   }
 }
 
-// So a non-root user in the container can write where it needs to.
+// So a non-root user in the container can write where it needs to. A link is never followed
+// and never changed: only what lstat says is a folder or a file is touched.
 function openUp(folder) {
   if (process.platform === 'win32') return;
   try {
     chmodSync(folder, 0o777);
     for (const name of readdirSync(folder)) {
       const full = join(folder, name);
-      if (statSync(full).isDirectory()) openUp(full);
+      const kind = lstatSync(full);
+      if (kind.isSymbolicLink()) continue;
+      if (kind.isDirectory()) openUp(full);
       else chmodSync(full, 0o666);
     }
   } catch {
     // best effort
+  }
+}
+
+// The machine of a run: what was asked for, else all of what Docker has.
+async function machineOf(docker, cpus, memory) {
+  let whole = null;
+  try {
+    whole = await docker.machine();
+  } catch {
+    // no size to give
+  }
+  const size = { cpus: cpus ?? whole?.cpus, memoryBytes: memory ?? whole?.memoryBytes };
+  return size.cpus === undefined && size.memoryBytes === undefined ? null : size;
+}
+
+// A set-up command that is past its limit ends the run with this reason.
+async function withinLimit(work, limitMs, onLimit) {
+  let timer;
+  const late = new Promise((r) => {
+    timer = setTimeout(() => r(null), limitMs);
+  });
+  try {
+    const done = await Promise.race([work, late]);
+    if (done === null) await onLimit();
+    return done;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -122,6 +155,9 @@ export async function runBox({
   signal,
   timeLimitMs,
   images = DEFAULT_IMAGES,
+  cpus,
+  memory,
+  setupLimitMs = SETUP_LIMIT_MS,
 }) {
   const job = readJob(jobFolder);
   const stops = STOPS[job.size];
@@ -130,7 +166,7 @@ export async function runBox({
   const runId = randomBytes(6).toString('hex');
   const n = names(runId);
   const runFolder = resolve(workDir, `fullshift-${runId}`);
-  const folders = { work: join(runFolder, 'work'), record: join(runFolder, 'record'), out: join(runFolder, 'out') };
+  const folders = { work: join(runFolder, 'work'), record: join(runFolder, 'record') };
 
   let aborted = false;
   let moneyStopped = false;
@@ -157,15 +193,19 @@ export async function runBox({
   let ended = null;
   let toolFolder = null;
   let failure = null;
+  let minutes = null;
+  let machine = null;
 
   try {
     check();
     for (const dir of Object.values(folders)) mkdirSync(dir, { recursive: true });
-    cpSync(job.start, folders.work, { recursive: true });
+    cpSync(job.start, folders.work, { recursive: true, verbatimSymlinks: true });
     await makeRepository(folders.work);
     for (const dir of Object.values(folders)) openUp(dir);
+    machine = await machineOf(docker, cpus, memory);
 
-    await docker.createNetwork({ runId, name: n.inner, internal: true });
+    // no address for the computer itself on the inner network
+    await docker.createNetwork({ runId, name: n.inner, internal: true, isolated: true });
     await docker.createNetwork({ runId, name: n.outer, internal: false });
     check();
 
@@ -229,46 +269,58 @@ export async function runBox({
       env: {
         ANTHROPIC_BASE_URL: `http://${gateAddress}:${ready.meterPort}`,
         ANTHROPIC_API_KEY: ready.token,
-        HTTPS_PROXY: proxy,
-        HTTP_PROXY: proxy,
-        NO_PROXY: gateAddress,
+        ...proxyEnv(proxy, gateAddress),
         ...(model ? { ANTHROPIC_MODEL: model } : {}),
       },
       mounts: [
         { source: folders.work, target: '/work' },
-        { source: folders.out, target: '/fullshift/out' },
         ...runnerMounts,
         { source: resolve(connector), target: '/fullshift/connector.mjs', readOnly: true },
       ],
       workdir: '/work',
       command: KEEP_ALIVE,
+      // the box program runs as root and starts the tool as the user fullshift: it needs only to change user
+      capAdd: ['SETUID', 'SETGID'],
+      ...limitsOf(machine),
     });
     toolUp = true;
     check();
 
     // setup runs before the clock starts, through the proxy
+    // (a command that runs past 30 minutes ends the run)
     for (const command of job.setup) {
-      const r = await docker.execToEnd({ name: n.tool, command, workdir: '/work' });
+      const r = await withinLimit(
+        docker.execToEnd({ name: n.tool, command, workdir: '/work' }),
+        setupLimitMs,
+        async () => {
+          await killTool();
+          throw new Error(`Setup ran past its time limit of ${Math.round(setupLimitMs / 60000)} minutes: ${command.join(' ')}`);
+        },
+      );
       check();
       if (r.code !== 0) throw new Error(`Setup failed: ${command.join(' ')}: ${(r.stderr || r.stdout).trim().slice(0, 300)}`);
     }
 
-    // the clock
+    // the clock: the host measures the minutes from the start to the end of the box program
+    const boxStart = Date.now();
     const box = docker.exec({
       name: n.tool,
       command: ['node', '/fullshift/runner/tool-box.mjs', '/fullshift/connector.mjs'],
       env: {
         FULLSHIFT_REQUEST: job.request,
         FULLSHIFT_LIMIT_MS: String(timeStop),
-        FULLSHIFT_OUT: '/fullshift/out/tool.json',
       },
       workdir: '/work',
+      user: 'root',
     });
     const closed = new Promise((r) => {
       box.on('error', r);
       box.on('close', r);
     });
-    box.stdout.on('data', () => {});
+    let boxOutput = '';
+    box.stdout.on('data', (d) => {
+      if (boxOutput.length < MAX_BOX_OUTPUT) boxOutput += d;
+    });
     box.stderr.on('data', () => {});
     box.stdin?.on('error', () => {});
     box.stdin?.end();
@@ -278,9 +330,15 @@ export async function runBox({
       killTool().catch(() => {});
     }, timeStop + TOOL_GRACE_MS);
     await closed;
+    const boxEnd = Date.now();
     clearTimeout(timer);
     timer = null;
-    toolRecord = readJson(join(folders.out, 'tool.json'));
+    minutes = Math.round(((boxEnd - boxStart) / 60000) * 100) / 100;
+    toolRecord = recordFrom(boxOutput);
+    if (toolRecord) {
+      // the clock is the host's, never the container's
+      toolRecord = { ...toolRecord, start: new Date(boxStart).toISOString(), end: new Date(boxEnd).toISOString(), minutes };
+    }
     if (moneyStopped) ended = 'money stop';
     else if (aborted) ended = 'aborted';
     else if (timeStopped) ended = 'time limit';
@@ -308,14 +366,26 @@ export async function runBox({
       if (existsSync(folders.work)) {
         toolFolder = resolve(outDir, `${runId}-folder`);
         rmSync(toolFolder, { recursive: true, force: true });
-        cpSync(folders.work, toolFolder, { recursive: true });
+        cpSync(folders.work, toolFolder, { recursive: true, verbatimSymlinks: true });
       }
     });
     await quietly(() => docker.removeRun({ runId }));
     await quietly(() => rmSync(runFolder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   }
   if (failure) throw failure;
-  return { runId, tool: toolRecord, gate: gateRecord, ended, toolFolder };
+  return { runId, tool: toolRecord, gate: gateRecord, ended, toolFolder, minutes, machine };
+}
+
+// The tool's record, from the last line of the box program's own output that carries the mark.
+function recordFrom(output) {
+  const line = output.split(/\r?\n/).reverse().find((l) => l.startsWith(RECORD_MARK));
+  if (!line) return null;
+  try {
+    const record = JSON.parse(line.slice(RECORD_MARK.length));
+    return record !== null && typeof record === 'object' && !Array.isArray(record) ? record : null;
+  } catch {
+    return null;
+  }
 }
 
 class RunAborted extends Error {}
@@ -359,7 +429,7 @@ async function gradedRun(options, secondTry) {
   let needsPerson = false;
   if (box.ended === 'finished' && box.toolFolder && !signal?.aborted) {
     const graded = await gradeInContainer({
-      runId: box.runId, jobFolder, toolFolder: box.toolFolder, workDir, docker, images, signal, limitMs: gradeLimitMs,
+      runId: box.runId, jobFolder, toolFolder: box.toolFolder, workDir, docker, images, signal, limitMs: gradeLimitMs, machine: box.machine,
     });
     const first = graded.points
       ? graded.points.map(({ point, name, passed, reason }) => ({ point, name, passed, reason, runs: [] }))
@@ -384,12 +454,7 @@ async function gradedRun(options, secondTry) {
   const meter = box.gate.meter;
   const failures = Object.values(meter?.makerFailures ?? {}).reduce((a, b) => a + b, 0);
   const broken = !finished && failures > 0 && box.ended !== 'aborted';
-  let machine = null;
-  try {
-    machine = await docker.machine();
-  } catch {
-    // a record without the machine is better than none
-  }
+  const machine = box.machine;
   const record = {
     tool: await connectorName(connector),
     job: spec.id,
@@ -399,7 +464,7 @@ async function gradedRun(options, secondTry) {
     finished,
     why: why === null ? null : scrub(why),
     modelUsd: meter?.spentUsd ?? 0,
-    minutes: box.tool?.minutes ?? 0,
+    minutes: box.minutes ?? 0,
     asks: box.tool?.questions?.length ?? 0,
     version: box.tool?.version ?? null,
     model: model ?? Object.keys(meter?.models ?? {})[0] ?? null,
