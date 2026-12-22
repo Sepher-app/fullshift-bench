@@ -31,6 +31,7 @@ function lowered(wanted, ceiling) {
 function cleanEnv() {
   const env = {};
   for (const [name, value] of Object.entries(process.env)) {
+    if (/^GIT_CONFIG_/i.test(name)) continue;
     if (!/KEY|TOKEN|SECRET|PASSWORD|ANTHROPIC|FULLSHIFT/i.test(name)) env[name] = value;
   }
   return env;
