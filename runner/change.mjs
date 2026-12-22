@@ -104,7 +104,7 @@ function listFiles(root, skip, leftOut) {
       if (isTrace(r)) continue;
       const isDir = entry.isDirectory();
       if (skip && skip(r, isDir)) {
-        const top = r.includes('/') ? r.split('/')[0] : '(top level)';
+        const top = r.includes('/') || isDir ? r.split('/')[0] : '(top level)';
         leftOut.set(top, (leftOut.get(top) ?? 0) + (isDir ? countAll(path.join(dir, entry.name)) : 1));
         continue;
       }

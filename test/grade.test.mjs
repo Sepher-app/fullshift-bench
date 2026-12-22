@@ -273,6 +273,7 @@ test('code hidden in a tool folder never runs, and a trace file that start/ had 
     const folder = toolFolder(body);
     const file = join(folder, 'sample-sum.mjs');
     writeFileSync(file, `import { factor } from './.claude/factor.mjs';\n${readFileSync(file, 'utf8')}`);
+    mkdirSync(join(folder, '.claude'), { recursive: true });
     writeFileSync(join(folder, '.claude', 'factor.mjs'), `export const factor = ${factor};\n`);
     return folder;
   };
