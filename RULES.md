@@ -33,6 +33,8 @@ Three parts, added:
 
 The page lets a reader change both rates.
 
+A run broken by the model maker (no connection, a refused request for too much use, a server fault) and not by the tool is run again. Both runs are written down; only the second is scored.
+
 ## Score
 
     100 x points of finished jobs / total cost

@@ -11,7 +11,7 @@ A whole shift of real coding work, done by coding tools with nobody at the desk.
 - `goals/GOALS.md`: the work left, in order.
 - `site/score.js`: the scoring. The page and the runner use the same file.
 
-    npm test          the scoring's tests
+    npm test          all the tests
     npm run site      the page at http://localhost:4178
 
 **How it is built.** The start (the rules, the scoring, the page) was made by hand with Claude Code. The goals in `goals/GOALS.md` are given to Sepher; each one's time, cost and failures are written in `goals/LOG.md`.
