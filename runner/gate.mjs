@@ -104,7 +104,7 @@ export async function startGate({ upstream, key, prices, moneyStopUsd, hosts = [
     }
     const upstreamSocket = net.connect(Number(m[3]), host, () => {
       clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-      if (head && head.length) upstreamSocket.write(head);
+      upstreamSocket.write(head);
       upstreamSocket.pipe(clientSocket);
       clientSocket.pipe(upstreamSocket);
     });
@@ -122,7 +122,7 @@ export async function startGate({ upstream, key, prices, moneyStopUsd, hosts = [
 
   const meterPort = meter ? await listen(meterServer, listenHost) : null;
   const proxyPort = await listen(proxy, listenHost);
-  const shown = listenHost === '0.0.0.0' || listenHost === '::' ? '127.0.0.1' : listenHost;
+  const shown = ['0.0.0.0', '::'].includes(listenHost) ? '127.0.0.1' : listenHost;
   let closing = null;
 
   return {
@@ -159,29 +159,29 @@ async function main() {
   });
   const say = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
   say({ event: 'ready', meterPort: gate.meterPort, proxyPort: gate.proxyPort, token: gate.token });
-  let stopped = false;
   const watch = key && Number.isFinite(moneyStopUsd)
     ? setInterval(() => {
-        if (!stopped && gate.spentUsd() >= moneyStopUsd) {
-          stopped = true;
+        if (gate.spentUsd() >= moneyStopUsd) {
+          clearInterval(watch);
           say({ event: 'money stop' });
         }
       }, 200)
     : null;
-  let ending = false;
-  const end = async () => {
-    if (ending) return;
-    ending = true;
-    if (watch) clearInterval(watch);
-    const record = await gate.close();
-    if (env.FULLSHIFT_RECORD) {
-      try {
-        writeFileSync(env.FULLSHIFT_RECORD, JSON.stringify(record));
-      } catch {
-        // the record cannot be written: the exit code still says the gate ended on request
+  let ending = null;
+  const end = () => {
+    ending ??= (async () => {
+      clearInterval(watch);
+      const record = await gate.close();
+      if (env.FULLSHIFT_RECORD) {
+        try {
+          writeFileSync(env.FULLSHIFT_RECORD, JSON.stringify(record));
+        } catch {
+          // the record cannot be written: the exit code still says the gate ended on request
+        }
       }
-    }
-    process.exit(0);
+      process.exit(0);
+    })();
+    return ending;
   };
   process.on('SIGTERM', end);
   process.on('SIGINT', end);
@@ -189,11 +189,7 @@ async function main() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((e) => {
-    process.stderr.write(`gate failed: ${String(e?.message ?? e).split(env_key()).join('[key]')}\n`);
+    process.stderr.write(`gate failed: ${String(e?.message ?? e).split(process.env.FULLSHIFT_KEY).join('[key]')}\n`);
     process.exit(1);
   });
-}
-
-function env_key() {
-  return process.env.FULLSHIFT_KEY || '\u0000';
 }
