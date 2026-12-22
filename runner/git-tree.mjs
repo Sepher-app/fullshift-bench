@@ -37,6 +37,40 @@ export async function listTree(clone, commit, env) {
   return entries;
 }
 
+/** The paths of the submodules a commit holds. */
+export async function listSubmodules(clone, commit, env) {
+  const raw = (await gitRead(clone, ['ls-tree', '-r', '-z', commit], env)).toString('utf8');
+  const paths = [];
+  for (const record of raw.split('\0')) {
+    if (!record) continue;
+    const tab = record.indexOf('\t');
+    if (record.slice(0, tab).split(' ')[1] === 'commit') paths.push(record.slice(tab + 1));
+  }
+  return paths;
+}
+
+const LFS_POINTER = /^version https:\/\/git-lfs\.github\.com\/spec\/v1\r?\n(?:[^\n]*\n)*?oid sha256:[0-9a-f]{64}/;
+
+/** The paths of files (from listTree) whose whole content is a Git LFS pointer. */
+export async function findLfsPointers(clone, entries, env) {
+  const files = entries.filter((e) => e.mode !== '120000');
+  if (files.length === 0) return [];
+  const sizes = (await gitRead(clone, ['cat-file', '--batch-check'], env, files.map((e) => `${e.sha}\n`).join(''))).toString('utf8').split('\n');
+  const small = files.filter((e, i) => Number(sizes[i].split(' ')[2]) <= 1024);
+  if (small.length === 0) return [];
+  const raw = await gitRead(clone, ['cat-file', '--batch'], env, small.map((e) => `${e.sha}\n`).join(''));
+  const found = [];
+  let at = 0;
+  for (const entry of small) {
+    const eol = raw.indexOf(0x0a, at);
+    const size = Number(raw.subarray(at, eol).toString('utf8').split(' ')[2]);
+    const content = raw.subarray(eol + 1, eol + 1 + size).toString('utf8');
+    at = eol + 1 + size + 1;
+    if (LFS_POINTER.test(content)) found.push(entry.path);
+  }
+  return found;
+}
+
 /** Writes the given entries (from listTree) into a folder, keeping executable bits and symbolic links. */
 export async function writeEntries(clone, entries, folder, env) {
   mkdirSync(folder, { recursive: true });

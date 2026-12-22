@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, renameSync, rmSync, existsSync, 
 import { tmpdir } from 'node:os';
 import { gradeTests, runInCopy, runWithRerun } from './grade.mjs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { gitRead, listTree, writeEntries } from './git-tree.mjs';
+import { gitRead, listTree, writeEntries, listSubmodules, findLfsPointers } from './git-tree.mjs';
 import { matchesTestFiles } from './test-files.mjs';
 import { readJob } from './job.mjs';
 
@@ -13,6 +13,32 @@ function cleanAddress(address) {
   return address
     .replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, '$1')
     .replace(/^[^/@:\s]+@(?=[^/]*:)/, '');
+}
+
+/** host/owner/repo of an address, lower case, or null. */
+function addressKey(address) {
+  if (!address) return null;
+  const key = address
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+    .replace(/^([^/:]+):(?!\d+\/)/, '$1/')
+    .replace(/\.git\/?$/i, '')
+    .replace(/\/+$/, '')
+    .toLowerCase();
+  return key.includes('/') ? key : null;
+}
+
+/** Why a request gives the answer away, or null. Code blocks and colours do not count. */
+function requestGivesAway(request, address) {
+  const text = String(request).replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ');
+  if (LINK.test(text)) return 'The request holds a link to the change; it must not give the answer away.';
+  if (/(?<![\w&])#\d+(?!\w)/.test(text) || /[\w.-]+\/[\w.-]+#\d+(?!\w)/.test(text)) {
+    return 'The request names the change by its number; it must not give the answer away.';
+  }
+  const key = addressKey(address);
+  if (key && String(request).toLowerCase().includes(key)) {
+    return 'The request holds a link into the project\'s own address; it must not give the answer away.';
+  }
+  return null;
 }
 
 function pairs(raw) {
@@ -48,6 +74,7 @@ async function proveJob({ spec, env, testLimitMs, workDir, clone, afterEntries, 
 
   const old = await runWithRerun({ ...common, command: spec.oldTests });
   if (setUpFailed(old.runs)) throw new Error('The set-up failed at the start, so the job cannot be proven.');
+  if (old.passed && old.runs.length > 1) throw new Error('The job is unsteady: the old tests failed and then passed at the start.');
   if (!old.passed) throw new Error('The old tests fail at the start, so the job is not usable.');
 
   const hiddenRuns = [];
@@ -77,6 +104,10 @@ async function proveJob({ spec, env, testLimitMs, workDir, clone, afterEntries, 
     }
     for (const points of results) {
       if (setUpFailed(points.flatMap((p) => p.runs))) throw new Error('The set-up failed with the real change, so the job cannot be proven.');
+    }
+    for (const points of results) {
+      const retried = points.filter((p) => p.passed && p.runs.length > 1).map((p) => p.name);
+      if (retried.length) throw new Error(`The job is unsteady: with the real change the ${retried.join(' and ')} failed and then passed.`);
     }
     const [a, b] = results.map((points) => points.map((p) => p.passed));
     if (a.some((v, i) => v !== b[i])) throw new Error('The job is unsteady: the real change gave different results on two tries.');
@@ -132,6 +163,16 @@ export async function collectJob(o) {
     address = cleanAddress((await gitRead(clone, ['config', '--get', 'remote.origin.url'], env)).toString('utf8').trim());
   } catch {
     address = null;
+  }
+  const givesAway = requestGivesAway(o.request, address);
+  if (givesAway) throw new Error(givesAway);
+  for (const [name, commit] of [['before', before], ['after', after]]) {
+    const submodules = await listSubmodules(clone, commit, env);
+    if (submodules.length) throw new Error(`The ${name} commit holds a submodule (${submodules[0]}), which start/ would not have.`);
+  }
+  for (const [name, entries] of [['before', startEntries], ['after', await listTree(clone, after, env)]]) {
+    const pointers = await findLfsPointers(clone, entries, env);
+    if (pointers.length) throw new Error(`The ${name} commit holds a file that is only a Git LFS pointer (${pointers[0]}), so its real content is not in start/.`);
   }
   const source = { address, before, after, mergedAt, license, files, lines };
 
