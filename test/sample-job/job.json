@@ -1,0 +1,9 @@
+{
+  "id": "sample-twice",
+  "kind": "feature",
+  "size": "S",
+  "request": "Add a function twice(n) to sample-sum.mjs that returns n doubled.",
+  "oldTests": ["node", "sample-runner.mjs"],
+  "hiddenTests": ["node", "--test", "test/sample-twice.test.mjs"],
+  "testFiles": ["test/**", "sample-runner.mjs"]
+}
