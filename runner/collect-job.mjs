@@ -57,12 +57,11 @@ async function resolveCommit(clone, commit, env) {
   }
 }
 
-async function isAncestor(clone, a, b, env) {
+async function requireAncestor(clone, a, b, env) {
   try {
     await gitRead(clone, ['merge-base', '--is-ancestor', a, b], env);
-    return true;
   } catch {
-    return false;
+    throw new Error('The after commit must follow the before commit: before has to be an ancestor of after, and a different commit.');
   }
 }
 
@@ -127,9 +126,7 @@ export async function collectJob(o) {
   const before = await resolveCommit(clone, o.before, env);
   const after = await resolveCommit(clone, o.after, env);
   if (before === after) throw new Error('The before and after commits are the same commit; they must differ.');
-  if (!(await isAncestor(clone, before, after, env))) {
-    throw new Error('The after commit must follow the before commit: before has to be an ancestor of after, and a different commit.');
-  }
+  await requireAncestor(clone, before, after, env);
   const lowered = String(o.request).toLowerCase();
   for (const id of [before, after]) {
     if (lowered.includes(id.slice(0, 7))) throw new Error('The request holds a commit id; it must not give the answer away.');
