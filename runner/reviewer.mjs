@@ -19,7 +19,7 @@ export function parseAnswer(text) {
     return person('The reviewer did not answer in the fixed form, so a person must look.')
   }
   const rest = lines.slice(1)
-  if (rest.length === 0 || !/^REASON:\s*\S/.test(rest[0])) {
+  if (!/^REASON:\s*\S/.test(rest[0] ?? '')) {
     return person('The reviewer gave no reason in the fixed form, so a person must look.')
   }
   if (rest.some((l) => /^\s*VERDICT:/i.test(l))) {
