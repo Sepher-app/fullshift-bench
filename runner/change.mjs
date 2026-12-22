@@ -156,8 +156,9 @@ export function makeChange(startFolder, toolFolder) {
       parts.push(`--- ${aName}\n+++ ${bName}\nBinary file ${rel} changed (binary or too large to show)`);
       continue;
     }
-    const a = splitLines(left.text ?? '');
-    const b = splitLines(right.text ?? '');
+    // Scrub each side first so dropped lines keep the hunk counts right.
+    const a = splitLines(scrubText(left.text ?? ''));
+    const b = splitLines(scrubText(right.text ?? ''));
     if (!left.missing && !right.missing && left.text === right.text) continue;
     const hs = hunks(diffLines(a, b));
     if (hs.length === 0 && !left.missing && !right.missing) continue;
