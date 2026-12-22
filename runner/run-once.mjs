@@ -6,6 +6,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rm
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as realDocker from './docker.mjs';
+import { names } from './docker.mjs';
 import { readJob } from './job.mjs';
 import { startProgram, endTree } from './process.mjs';
 
@@ -121,7 +122,7 @@ export async function runOnce({
   const moneyStop = lowered(moneyStopUsd, stops.usd);
   const timeStop = lowered(timeLimitMs, stops.timeMs);
   const runId = randomBytes(6).toString('hex');
-  const n = docker.names(runId);
+  const n = names(runId);
   const runFolder = resolve(workDir, `fullshift-${runId}`);
   const folders = { work: join(runFolder, 'work'), record: join(runFolder, 'record'), out: join(runFolder, 'out') };
 
