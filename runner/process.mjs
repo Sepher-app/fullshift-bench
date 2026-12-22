@@ -20,6 +20,7 @@ function isFile(file) {
   try {
     return fs.statSync(file).isFile();
   } catch {
+    // Stryker disable next-line ReturnValue: callers only test truthiness, so false and undefined act the same, expires 2027-06-30
     return false;
   }
 }
