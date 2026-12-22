@@ -212,7 +212,7 @@ test('the gate program prints its ready line and writes its record at SIGTERM', 
   assert.ok(typeof ready.token === 'string' && ready.token !== KEY);
   assert.ok(!out.includes(KEY));
   if (process.platform === 'win32') {
-    t.skip('SIGTERM cannot be sent to a program on Windows; the record at a signal is checked on other systems');
+    t.diagnostic('SIGTERM cannot be sent to a program on Windows; the record at a signal is checked on other systems');
     return;
   }
   const code = await new Promise((r) => { child.on('exit', (c) => r(c)); child.kill('SIGTERM'); });
