@@ -70,7 +70,8 @@ test('usageOf and usdOf count web searches at 0.01 dollars each', () => {
   const got = usageOf(JSON.stringify({ usage: { server_tool_use: { web_search_requests: 4 } } }), 'application/json')
   assert.equal(got.webSearch, 4)
   assert.ok(Math.abs(usdOf(got, { webSearch: 0.01 }) - 0.04) < 1e-12)
-  assert.throws(() => usdOf(got, { input: 1 }), /webSearch/)
+  assert.ok(Math.abs(usdOf(got, { input: 1 }) - 0.04) < 1e-12)
+  assert.throws(() => usdOf(got, { webSearch: null }), /webSearch/)
 })
 
 test('runner/prices.json holds the listed prices and Haiku’s higher ones past 100,000 input tokens, cache included', () => {

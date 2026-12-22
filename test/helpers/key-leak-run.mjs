@@ -8,7 +8,7 @@ import { startFakeModelMaker } from './fake-model-maker.mjs'
 const key = process.env.LEAK_TEST_KEY
 const dir = process.env.LEAK_TEST_DIR
 const logFile = path.join(dir, 'meter.log')
-const prices = { 'model-a': { input: 3, output: 15, cacheRead: 0.3, cacheWrite5m: 3.75, cacheWrite1h: 6, webSearch: 0.01 } }
+const prices = { 'model-a': { input: 3, output: 15, cacheRead: 0.3, cacheWrite5m: 3.75, cacheWrite1h: 6 } }
 
 const maker = await startFakeModelMaker()
 const deadMaker = await startFakeModelMaker()

@@ -80,14 +80,19 @@ function rateFor(usage, price) {
   return inputTokens > above.tokens ? { ...price, ...above } : price
 }
 
+// A web search is $0.01 unless the price says otherwise; a price that names it and gives no number is a gap.
+export const WEB_SEARCH_USD = 0.01
+const withSearch = (price) => (isObj(price) ? { webSearch: WEB_SEARCH_USD, ...price } : price)
+
 // True when every kind and web searches have a price, in the base rates and in the higher ones.
 export function priceComplete(price) {
   const full = (p) => isObj(p) && [...KINDS, 'webSearch'].every((k) => isNum(p[k]))
-  return full(price) && (price.above === undefined || full({ ...price, ...price.above }))
+  const base = withSearch(price)
+  return full(base) && (base.above === undefined || full({ ...base, ...base.above }))
 }
 
 export function usdOf(usage, price) {
-  const rate = rateFor(usage, price)
+  const rate = rateFor(usage, withSearch(price))
   let usd = 0
   for (const k of [...KINDS, 'webSearch']) {
     const n = usage?.[k] ?? 0

@@ -5,7 +5,7 @@ import { startFakeModelMaker } from './helpers/fake-model-maker.mjs'
 
 const KEY = 'test-key-' + 'k'.repeat(12)
 const prices = {
-  'model-a': { input: 3, output: 15, cacheRead: 0.3, cacheWrite5m: 3.75, cacheWrite1h: 6, webSearch: 0.01 },
+  'model-a': { input: 3, output: 15, cacheRead: 0.3, cacheWrite5m: 3.75, cacheWrite1h: 6 },
 }
 const cleanups = []
 afterEach(async () => {
@@ -162,7 +162,7 @@ test('an answer cut off by the tool leaving counts what was seen and is marked',
 
 test('a model whose price lacks a kind or web searches is refused before it is sent', async () => {
   const maker = await startFakeModelMaker()
-  const { webSearch, ...noSearch } = prices['model-a']
+  const noSearch = { ...prices['model-a'], webSearch: null }
   const { cacheWrite1h, ...noWrite } = prices['model-a']
   const meter = await startCostMeter({
     upstream: maker.url, key: KEY, moneyStopUsd: 5,
