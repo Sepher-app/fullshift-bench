@@ -96,6 +96,14 @@ test('a program on no PATH folder is refused with its name', () => {
   );
 });
 
+test('an exe program gets arguments with special characters as they are', async () => {
+  const script = path.join(work, 'args.mjs');
+  fs.writeFileSync(script, `console.log('ARGS=' + process.argv.slice(2).join('|'));`);
+  const child = startProgram(process.execPath, [script, 'a&b', 'c"d', '%x%'], { cwd: work, env: baseEnv() });
+  const out = await collect(child);
+  assert.match(out, /ARGS=a&b\|c"d\|%x%/);
+});
+
 test('a variable of the runner but not in the given env does not reach the program', async () => {
   process.env.FSBENCH_LEAK = 'leaked';
   try {
