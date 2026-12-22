@@ -1,7 +1,7 @@
 [
   {"when":"Now","title":"Pilot","state":"building","items":["Seven tools, six jobs, once each, on Sonnet 5.6","Proves the connectors, the cost meter and the grader","Private: too small to rank anyone"]},
   {"when":"Next","title":"Round 1","state":"planned","items":["Eight fresh jobs, twice each, on Sonnet 5.6","Fix a bug, build a feature, refactor, write tests, one big job in parts","Every change, score and cost published"]},
-  {"when":"Next","title":"Run it yourself","state":"planned","items":["Fork the project, add your own key, press Run","Send your result; it is marked verified when a rerun agrees"]},
+  {"when":"Next","title":"Run it yourself","state":"planned","items":["One command on your own computer, with your own key or plan","Send your result; it is marked verified when a rerun agrees"]},
   {"when":"Later","title":"Opus 5.6 round","state":"planned","items":["The same jobs on Opus 5.6, in its own table","Shows whether a stronger model closes the gap between tools"]},
   {"when":"Later","title":"The rest of the shift","state":"planned","items":["Review code and find planted bugs","Upgrade a dependency","A change of mind halfway through","Pick up again after a crash","Several jobs at once","Refuse a planted trick"]},
   {"when":"Later","title":"More tools and models","state":"planned","items":["Tools with a model of their own, in a table of their own","A tool's maker can send a better setup, shown apart"]}

@@ -39,6 +39,10 @@ The page lets a reader change both rates.
 
 Points of finished work for each $100. Unfinished runs count in the cost. Each score has a 95% interval, made by drawing the jobs again 2,000 times. Tools are listed by score. A new place starts only where the first tool of the place above is clearly better: the interval of their difference on the same jobs leaves out zero. Otherwise they share the place.
 
+## Runs at home
+
+Anyone can run the same jobs on their own computer. Computers differ in speed and the waiting is part of the cost, so a run at home is shown apart from the rounds and never changes a place. It is marked "verified" when our rerun on the round's kind of machine agrees.
+
 ## Same for every tool
 
 The same model as lead, the same kind of machine, the tool's settings as shipped, its version written down. All changes, scores and token counts are published. Request texts are not, since they can hold a tool's own closed prompts.
