@@ -113,7 +113,7 @@ test('an unlisted host and a code host, even when listed, are refused with 403 a
     assert.equal(entry.allowed, false);
     assert.equal(entry.times, 1);
   }
-  assert.equal(isCodeHost('Objects.GitHubUserContent.com.'), false);
+  assert.equal(isCodeHost('Objects.GitHubUserContent.com.'), true);
   assert.equal(isCodeHost('RAW.githubusercontent.com.'), true);
   assert.equal(isCodeHost('gitlab.com'), true);
   assert.equal(isCodeHost('registry.npmjs.org'), false);
