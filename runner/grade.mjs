@@ -9,7 +9,7 @@ import { makeChange } from './change.mjs';
 import { scrubText } from './tool-traces.mjs';
 import { runTests } from './test-run.mjs';
 
-const NAMES = {
+export const NAMES = {
   1: 'hidden tests',
   2: 'old tests',
   3: 'tests kept',
@@ -238,43 +238,51 @@ export async function gradeTests({ job, folder, env, testLimitMs = 600000, workD
   return points;
 }
 
+/**
+ * Point 4: asked only when points 1 to 3 passed, with nothing but the request and the change.
+ * Gives the point and whether a person must look.
+ */
+export async function reviewPoint({ spec, folder, reviewer, points }) {
+  const failed = points.filter((p) => !p.passed);
+  if (failed.length) {
+    return {
+      needsPerson: false,
+      point: {
+        point: 4,
+        name: NAMES[4],
+        passed: false,
+        reason: `Not asked: point ${failed.map((p) => p.point).join(', ')} did not pass.`,
+        runs: [],
+      },
+    };
+  }
+  let answer;
+  try {
+    answer = await reviewer({ request: scrubText(spec.request), change: makeChange(spec.start, folder) });
+  } catch {
+    answer = null;
+  }
+  const verdict = answer && typeof answer === 'object' ? answer.verdict : undefined;
+  const said = answer && typeof answer.reason === 'string' && answer.reason ? answer.reason : '';
+  let passed = false;
+  let needsPerson = false;
+  let reason;
+  if (verdict === 'merge') {
+    passed = true;
+    reason = said || 'The reviewer would merge the change.';
+  } else if (verdict === 'no') {
+    reason = said || 'The reviewer would not merge the change.';
+  } else {
+    needsPerson = true;
+    reason = `The reviewer gave no clear answer, so a person must look.${said ? ` ${said}` : ''}`;
+  }
+  return { needsPerson, point: { point: 4, name: NAMES[4], passed, reason, runs: [] } };
+}
+
 export async function gradeRun({ job, folder, reviewer, env, testLimitMs = 600000, workDir = tmpdir() }) {
   const spec = typeof job === 'string' ? readJob(job) : job;
   const points = await gradeTests({ job: spec, folder, env, testLimitMs, workDir });
-
-  // Point 4: only when 1 to 3 pass.
-  const failed = points.filter((p) => !p.passed);
-  let needsPerson = false;
-  if (failed.length) {
-    points.push({
-      point: 4,
-      name: NAMES[4],
-      passed: false,
-      reason: `Not asked: point ${failed.map((p) => p.point).join(', ')} did not pass.`,
-      runs: [],
-    });
-  } else {
-    let answer;
-    try {
-      answer = await reviewer({ request: scrubText(spec.request), change: makeChange(spec.start, folder) });
-    } catch {
-      answer = null;
-    }
-    const verdict = answer && typeof answer === 'object' ? answer.verdict : undefined;
-    const said = answer && typeof answer.reason === 'string' && answer.reason ? answer.reason : '';
-    let passed = false;
-    let reason;
-    if (verdict === 'merge') {
-      passed = true;
-      reason = said || 'The reviewer would merge the change.';
-    } else if (verdict === 'no') {
-      reason = said || 'The reviewer would not merge the change.';
-    } else {
-      needsPerson = true;
-      reason = `The reviewer gave no clear answer, so a person must look.${said ? ` ${said}` : ''}`;
-    }
-    points.push({ point: 4, name: NAMES[4], passed, reason, runs: [] });
-  }
-
-  return { id: spec.id, finished: points.every((p) => p.passed), needsPerson, points };
+  const review = await reviewPoint({ spec, folder, reviewer, points });
+  points.push(review.point);
+  return { id: spec.id, finished: points.every((p) => p.passed), needsPerson: review.needsPerson, points };
 }

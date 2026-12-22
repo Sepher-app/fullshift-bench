@@ -5,6 +5,7 @@
   "type": "module",
   "license": "MIT",
   "engines": { "node": ">=22" },
+  "bin": { "fullshift": "bin/fullshift.mjs" },
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "test:docker": "node --test test/docker/*.test.mjs",
