@@ -47,6 +47,30 @@ test('a changed, an added and a deleted file show in the diff with the right lin
   assert.equal(fs.readFileSync(path.join(t, 'a.txt'), 'utf8'), 'one\nTWO\nthree\n');
 });
 
+test('two edits far apart in one file give two separate hunks with 3 lines of context', () => {
+  const lines = Array.from({ length: 20 }, (_, i) => `l${i + 1}`);
+  const edited = lines.slice();
+  edited[1] = 'X2';
+  edited[17] = 'X18';
+  const { s, t } = pair('hunks', { 'f.txt': lines.join('\n') + '\n' }, { 'f.txt': edited.join('\n') + '\n' });
+  const diff = makeChange(s, t);
+  const heads = diff.split('\n').filter((l) => l.startsWith('@@'));
+  assert.deepEqual(heads, ['@@ -1,5 +1,5 @@', '@@ -15,6 +15,6 @@']);
+  assert.match(diff, /^ l15$/m);
+  assert.doesNotMatch(diff, /^ l14$/m);
+});
+
+test('mixed inserts and deletes give a minimal diff', () => {
+  const { s, t } = pair(
+    'mixed',
+    { 'm.txt': 'a\nb\nc\nd\ne\nf\ng\nh\n' },
+    { 'm.txt': 'b\nc\nx\nd\nf\ng\ny\nh\nz\n' },
+  );
+  const diff = makeChange(s, t);
+  const body = diff.split('\n').filter((l) => /^[-+][^-+]/.test(l) || /^[-+]$/.test(l));
+  assert.deepEqual(body, ['-a', '+x', '-e', '+y', '+z']);
+});
+
 test('tool folders and tool signature lines never reach the diff', () => {
   const { s, t } = pair(
     'traces',
