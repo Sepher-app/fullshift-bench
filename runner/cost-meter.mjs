@@ -4,7 +4,7 @@ import http from 'node:http'
 import https from 'node:https'
 import { randomBytes } from 'node:crypto'
 import { appendFileSync } from 'node:fs'
-import { KINDS, usageOf, addUsage, usdOf } from './meter-usage.mjs'
+import { KINDS, usageOf, addUsage, usdOf, priceComplete } from './meter-usage.mjs'
 
 const DROP = new Set(['host', 'connection', 'content-length', 'x-api-key', 'authorization'])
 
@@ -55,9 +55,17 @@ export async function startCostMeter({ upstream, key, prices, moneyStopUsd, logF
     req.on('end', () => {
       const bodyBuf = Buffer.concat(chunks)
       const path = (req.url || '/').split('?')[0]
-      const entry = { path, model: null, status: 0, usage: addUsage({}, {}), usd: 0, refused: null }
+      const entry = { path, model: null, status: 0, usage: addUsage({}, {}), usd: 0, refused: null, cutOff: false, makerFailure: null }
       log.push(entry)
-      res.once('close', () => writeLog(entry))
+      // set once the request is on its way: counts what was seen, cut off or not (once only)
+      let settle = null
+      let upstreamReq = null
+      res.once('close', () => {
+        const cut = !res.writableFinished
+        if (cut) upstreamReq?.destroy()
+        settle?.(cut)
+        writeLog(entry)
+      })
 
       const given = req.headers['x-api-key'] ?? (/^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '') || [])[1]
       if (given !== token) {
@@ -79,16 +87,19 @@ export async function startCostMeter({ upstream, key, prices, moneyStopUsd, logF
       if (spent >= moneyStopUsd) {
         return refuse(res, entry, 402, 'billing_error', `The run reached its money stop of $${moneyStopUsd}.`, 'money stop')
       }
-      if (isMessages && !price) {
+      // a price with a kind or web searches missing would let some of the money pass uncounted
+      if (isMessages && !priceComplete(price)) {
         return refuse(res, entry, 400, 'invalid_request_error', `No price is known for model "${entry.model}", so it cannot be counted.`, 'no price')
       }
 
       const headers = {}
       for (const [k, v] of Object.entries(req.headers)) if (!DROP.has(k)) headers[k] = v
       headers['x-api-key'] = key
+      // a compressed answer cannot be counted: ask for plain ones whatever the tool asks for
+      headers['accept-encoding'] = 'identity'
       headers['content-length'] = bodyBuf.length
 
-      const out = client.request(
+      const out = (upstreamReq = client.request(
         {
           protocol: target.protocol,
           hostname: target.hostname,
@@ -111,36 +122,48 @@ export async function startCostMeter({ upstream, key, prices, moneyStopUsd, logF
             copy.push(c)
             if (ok) res.write(c.includes(key) ? clean(c.toString('utf8')) : c)
           })
-          up.on('error', () => res.destroy())
+          entry.status = up.statusCode
+          if (up.statusCode === 429) entry.makerFailure = '429'
+          else if (up.statusCode >= 500) entry.makerFailure = '5xx'
+          let settled = false
+          settle = (cut) => {
+            if (settled) return
+            settled = true
+            entry.cutOff = cut
+            if (!(isMessages && ok)) return
+            // the price was checked whole before sending, so this cannot fail for a missing price
+            const u = usageOf(Buffer.concat(copy).toString('utf8'), up.headers['content-type'])
+            const usd = usdOf(u, price)
+            entry.usage = addUsage(u, {})
+            entry.usd = usd
+            total = addUsage(total, u)
+            spent += usd
+          }
+          up.on('error', () => {})
+          // the maker's side ended before the answer was whole
+          up.on('close', () => {
+            if (up.complete) return
+            settle(true)
+            res.destroy()
+          })
           up.on('end', () => {
-            entry.status = up.statusCode
             if (!ok) {
               const text = clean(Buffer.concat(copy).toString('utf8'))
               res.writeHead(up.statusCode, { ...upHeaders, 'content-length': Buffer.byteLength(text) })
               return res.end(text)
             }
-            if (isMessages && up.statusCode >= 200 && up.statusCode < 300) {
-              try {
-                const u = usageOf(Buffer.concat(copy).toString('utf8'), up.headers['content-type'])
-                const usd = usdOf(u, price)
-                entry.usage = addUsage(u, {})
-                entry.usd = usd
-                total = addUsage(total, u)
-                spent += usd
-              } catch {
-                // an unpriced kind: counted tokens only
-                const u = usageOf(Buffer.concat(copy).toString('utf8'), up.headers['content-type'])
-                entry.usage = addUsage(u, {})
-                total = addUsage(total, u)
-              }
-            }
+            settle(false)
             res.end()
           })
         },
-      )
+      ))
       out.on('error', () => {
-        if (res.headersSent) return res.destroy()
+        if (res.headersSent) {
+          settle?.(true)
+          return res.destroy()
+        }
         entry.status = 502
+        entry.makerFailure = 'no connection'
         const body = errorBody('api_error', 'The model maker could not be reached.')
         res.writeHead(502, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) })
         res.end(body)
@@ -154,16 +177,36 @@ export async function startCostMeter({ upstream, key, prices, moneyStopUsd, logF
   })
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
 
+  function record() {
+    const models = {}
+    for (const e of log) {
+      if (e.refused !== null || e.model === null || !Object.hasOwn(prices, e.model)) continue
+      const m = (models[e.model] ??= { usage: addUsage({}, {}), usd: 0 })
+      m.usage = addUsage(m.usage, e.usage)
+      m.usd += e.usd
+    }
+    const failures = (kind) => log.filter((e) => e.makerFailure === kind).length
+    return {
+      models,
+      spentUsd: spent,
+      requests: log.length,
+      refused: log.filter((e) => e.refused !== null).length,
+      cutOff: log.filter((e) => e.cutOff).length,
+      makerFailures: { noConnection: failures('no connection'), rateLimited: failures('429'), serverError: failures('5xx') },
+    }
+  }
+
   return {
     url: `http://127.0.0.1:${server.address().port}`,
     token,
     spentUsd: () => spent,
     usage: () => Object.fromEntries(KINDS.map((k) => [k, total[k]])),
     requests: () => log.map((e) => ({ ...e, usage: { ...e.usage } })),
+    // stops the server and gives the record: numbers only, never a key, request text or answer text
     close: () =>
       new Promise((r) => {
         for (const s of sockets) s.destroy()
-        server.close(() => r())
+        server.close(() => r(record()))
       }),
   }
 }

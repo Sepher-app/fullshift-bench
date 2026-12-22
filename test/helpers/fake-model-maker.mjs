@@ -1,5 +1,6 @@
 // A stand-in for the model maker: records each request, answers scripted replies.
 import http from 'node:http'
+import { gzipSync } from 'node:zlib'
 
 // reply: { status, json } or { status, stream: [events] } ; events are objects sent as SSE data lines.
 export async function startFakeModelMaker(defaultReply) {
@@ -17,7 +18,13 @@ export async function startFakeModelMaker(defaultReply) {
       if (reply.stream) {
         res.writeHead(status, { 'content-type': 'text/event-stream' })
         for (const e of reply.stream) res.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`)
-        res.end()
+        // cutOff: the maker's side dies halfway; hold: the answer stays open until the other side leaves
+        if (reply.cutOff) setTimeout(() => req.socket.destroy(), 20)
+        else if (!reply.hold) res.end()
+      } else if (reply.gzipIfAsked && String(req.headers['accept-encoding'] ?? '').includes('gzip')) {
+        // like a real maker: compresses when the caller says it can read it
+        res.writeHead(status, { 'content-type': 'application/json', 'content-encoding': 'gzip' })
+        res.end(gzipSync(JSON.stringify(reply.json ?? {})))
       } else {
         res.writeHead(status, { 'content-type': 'application/json' })
         res.end(JSON.stringify(reply.json ?? {}))
