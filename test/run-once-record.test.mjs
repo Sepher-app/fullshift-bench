@@ -153,10 +153,6 @@ test('a finished run writes the one record with every field, the diff, and the t
   assert.ok(!Object.keys(grader.env).some((k) => /KEY|ANTHROPIC/i.test(k)));
   const graderMount = grader.mounts.find((x) => resolve(x.source) === resolve(r.job));
   assert.ok(graderMount && graderMount.readOnly, 'the job folder is not mounted read-only into the grader');
-  for (const mount of grader.mounts) {
-    if (mount.target === '/fullshift/scratch') continue;
-    assert.equal(mount.readOnly, true, `${mount.target} is writable in the grader`);
-  }
   const others = starts.filter((c) => c !== grader);
   for (const c of others) {
     for (const mount of c.mounts) {
@@ -204,6 +200,18 @@ test('a run broken by the model maker is marked, not scored, and run once more w
   for (const x of records) assert.ok(existsSync(join(r.outDir, `${x.runId}.json`)), 'a record was not kept');
   noKeyInFiles(r.outDir);
   for (const x of records) assert.deepEqual(r.docker.leftovers(x.runId), []);
+});
+
+test('the grader can only write in its scratch folder', { timeout: 120000 }, async () => {
+  const m = await maker();
+  const r = start('finish', { upstream: m.url });
+  await r.promise();
+  const grader = r.docker.calls.find((c) => c.fn === 'startContainer' && JSON.stringify(c.command).includes('grade-box'));
+  assert.ok(grader, 'no grader container');
+  for (const mount of grader.mounts) {
+    if (mount.target === '/fullshift/scratch') continue;
+    assert.equal(mount.readOnly, true, `${mount.target} is writable in the grader`);
+  }
 });
 
 test('a finished tool whose change the reviewer turns down is not a finished run', { timeout: 120000 }, async () => {
