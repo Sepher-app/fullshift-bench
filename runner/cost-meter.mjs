@@ -3,11 +3,12 @@
 import http from 'node:http'
 import https from 'node:https'
 import { randomBytes } from 'node:crypto'
+import { appendFileSync } from 'node:fs'
 import { KINDS, usageOf, addUsage, usdOf } from './meter-usage.mjs'
 
 const DROP = new Set(['host', 'connection', 'content-length', 'x-api-key', 'authorization'])
 
-export async function startCostMeter({ upstream, key, prices, moneyStopUsd }) {
+export async function startCostMeter({ upstream, key, prices, moneyStopUsd, logFile }) {
   const target = new URL(upstream)
   const client = target.protocol === 'https:' ? https : http
   const token = randomBytes(24).toString('hex')
@@ -17,6 +18,25 @@ export async function startCostMeter({ upstream, key, prices, moneyStopUsd }) {
   const log = []
 
   const clean = (s) => (key ? String(s).split(key).join('[key]') : String(s))
+
+  function writeLog(entry) {
+    if (!logFile) return
+    const line = JSON.stringify({
+      at: new Date().toISOString(),
+      path: entry.path,
+      model: entry.model,
+      status: entry.status,
+      refused: entry.refused,
+      usage: entry.usage,
+      usd: entry.usd,
+      spentUsd: spent,
+    })
+    try {
+      appendFileSync(logFile, clean(line) + '\n')
+    } catch {
+      // a log that cannot be written must not stop the run
+    }
+  }
   const errorBody = (type, message) =>
     JSON.stringify({ type: 'error', error: { type, message: clean(message) } })
 
@@ -37,6 +57,7 @@ export async function startCostMeter({ upstream, key, prices, moneyStopUsd }) {
       const path = (req.url || '/').split('?')[0]
       const entry = { path, model: null, status: 0, usage: addUsage({}, {}), usd: 0, refused: null }
       log.push(entry)
+      res.once('close', () => writeLog(entry))
 
       const given = req.headers['x-api-key'] ?? (/^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '') || [])[1]
       if (given !== token) {
@@ -48,7 +69,7 @@ export async function startCostMeter({ upstream, key, prices, moneyStopUsd }) {
       if (isMessages) {
         try {
           const m = JSON.parse(bodyBuf.toString('utf8')).model
-          if (typeof m === 'string') entry.model = m
+          if (typeof m === 'string') entry.model = clean(m)
         } catch {
           // no model readable
         }
@@ -73,19 +94,31 @@ export async function startCostMeter({ upstream, key, prices, moneyStopUsd }) {
           hostname: target.hostname,
           port: target.port || undefined,
           method: req.method,
-          path: (target.pathname.replace(/\/$/, '') || '') + req.url,
+          path: target.pathname.replace(/\/$/, '') + req.url,
           headers,
         },
         (up) => {
           const copy = []
-          res.writeHead(up.statusCode, up.headers)
+          const ok = up.statusCode >= 200 && up.statusCode < 300
+          const upHeaders = {}
+          for (const [k, v] of Object.entries(up.headers)) {
+            if (k === 'content-length') continue
+            upHeaders[k] = Array.isArray(v) ? v.map(clean) : clean(v)
+          }
+          // A successful answer streams through as it comes; any other answer is held and cleaned whole.
+          if (ok) res.writeHead(up.statusCode, upHeaders)
           up.on('data', (c) => {
             copy.push(c)
-            res.write(c)
+            if (ok) res.write(key && c.includes(key) ? clean(c.toString('utf8')) : c)
           })
           up.on('error', () => res.destroy())
           up.on('end', () => {
             entry.status = up.statusCode
+            if (!ok) {
+              const text = clean(Buffer.concat(copy).toString('utf8'))
+              res.writeHead(up.statusCode, { ...upHeaders, 'content-length': Buffer.byteLength(text) })
+              return res.end(text)
+            }
             if (isMessages && up.statusCode >= 200 && up.statusCode < 300) {
               try {
                 const u = usageOf(Buffer.concat(copy).toString('utf8'), up.headers['content-type'])
