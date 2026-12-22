@@ -1,9 +1,11 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync, statSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync, statSync, symlinkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { runOnce } from '../runner/run-once.mjs';
+import { createNetwork } from '../runner/docker.mjs';
+import { endsInside, linksLeadingOutside } from '../runner/links.mjs';
 import { createPretendDocker } from './helpers/pretend-docker.mjs';
 import { startFakeModelMaker } from './helpers/fake-model-maker.mjs';
 
@@ -208,4 +210,63 @@ test('fullshift run with no arguments prints how to use it and exits 2', { timeo
   const out = spawnSync(process.execPath, [resolve('bin', 'fullshift.mjs'), 'run'], { env, encoding: 'utf8' });
   assert.equal(out.status, 2);
   assert.match(out.stdout + out.stderr, /fullshift run <job folder> --connector/);
+});
+
+test('a run that took seconds records its minutes as a positive number', { timeout: 120000 }, async () => {
+  const m = await maker();
+  const r = start('hang', { upstream: m.url, timeLimitMs: 1500 });
+  const { record } = await r.promise();
+  assert.ok(record.minutes >= 0.02 && record.minutes < 5, `minutes ${record.minutes}`);
+});
+
+test('a machine size with only the processors known is recorded, not dropped', { timeout: 120000 }, async () => {
+  const m = await maker();
+  const docker = createPretendDocker();
+  docker.machine = async () => ({ cpus: 3 });
+  const r = start('finish', { upstream: m.url, docker });
+  const { record } = await r.promise();
+  assert.ok(record.machine, 'the machine size is missing');
+  assert.equal(record.machine.cpus, 3);
+});
+
+function fakeDocker(dir, name, script) {
+  const where = join(dir, name);
+  mkdirSync(join(where, 'bin'), { recursive: true });
+  const stand = resolve('test', 'stand-ins', script);
+  const wrapper = process.platform === 'win32'
+    ? [join(where, 'bin', 'docker.cmd'), `@echo off\r\nset "FAKE_DOCKER_DIR=${where}"\r\n"${process.execPath}" "${stand}" %*\r\n`]
+    : [join(where, 'bin', 'docker'), `#!/bin/sh\nFAKE_DOCKER_DIR='${where}' exec '${process.execPath}' '${stand}' "$@"\n`];
+  writeFileSync(wrapper[0], wrapper[1], { mode: 0o755 });
+  writeFileSync(join(where, 'state.json'), JSON.stringify({ containers: [], networks: [] }));
+  return { PATH: [join(where, 'bin'), resolve(process.execPath, '..')].join(process.platform === 'win32' ? ';' : ':'), SystemRoot: process.env.SystemRoot };
+}
+
+test('an isolated network is made on Docker 28 and refused on an older Docker', { timeout: 60000 }, async () => {
+  const dir = scratch();
+  const RUN = 'abcd5678-old-new';
+  const args = (env) => ({ runId: RUN, name: `fullshift-${RUN}-inner`, internal: true, isolated: true, env });
+  await createNetwork(args(fakeDocker(dir, 'new', 'docker-v28.mjs')));
+  await assert.rejects(createNetwork(args(fakeDocker(dir, 'old', 'docker-cli.mjs'))), /Docker is too old/);
+});
+
+function linkOrSkip(target, path) {
+  try {
+    symlinkSync(target, path, 'dir');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test('a link that ends nowhere inside the folder is not a link that leads out, and a missing path does not end inside', () => {
+  const dir = scratch();
+  const root = join(dir, 'root');
+  mkdirSync(root);
+  assert.equal(endsInside(root, join(root, 'missing')), false);
+  assert.equal(endsInside(root, root), true);
+  assert.equal(endsInside(root, dir), false);
+  if (!linkOrSkip('nowhere-at-all', join(root, 'dangling'))) return;
+  assert.deepEqual(linksLeadingOutside(root), []);
+  if (!linkOrSkip('..', join(root, 'up'))) return;
+  assert.deepEqual(linksLeadingOutside(root), ['up']);
 });
