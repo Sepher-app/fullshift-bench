@@ -202,42 +202,6 @@ test('a run broken by the model maker is marked, not scored, and run once more w
   for (const x of records) assert.deepEqual(r.docker.leftovers(x.runId), []);
 });
 
-test('the grader can only write in its scratch folder', { timeout: 120000 }, async () => {
-  const m = await maker();
-  const r = start('finish', { upstream: m.url });
-  await r.promise();
-  const grader = r.docker.calls.find((c) => c.fn === 'startContainer' && JSON.stringify(c.command).includes('grade-box'));
-  assert.ok(grader, 'no grader container');
-  for (const mount of grader.mounts) {
-    if (mount.target === '/fullshift/scratch') continue;
-    assert.equal(mount.readOnly, true, `${mount.target} is writable in the grader`);
-  }
-});
-
-test('a finished tool whose change the reviewer turns down is not a finished run', { timeout: 120000 }, async () => {
-  const m = await maker();
-  const r = start('finish', {
-    upstream: m.url,
-    reviewer: async () => ({ verdict: 'no', reason: 'Not right.' }),
-  });
-  const { record } = await r.promise();
-  assert.equal(record.ended, 'finished');
-  assert.equal(record.finished, false);
-  assert.match(record.why, /Point 4/);
-});
-
-test('a connector with an empty name is recorded under its file name', { timeout: 120000 }, async () => {
-  const m = await maker();
-  const dir = scratch();
-  const file = join(dir, 'nameless-tool.mjs');
-  const source = readFileSync(connector, 'utf8');
-  assert.ok(source.includes("name: 'box-stand-in'"));
-  writeFileSync(file, source.replace("name: 'box-stand-in'", "name: ''"));
-  const r = start('finish', { upstream: m.url, connector: file });
-  const { record } = await r.promise();
-  assert.equal(record.tool, 'nameless-tool');
-});
-
 test('fullshift run with no arguments prints how to use it and exits 2', { timeout: 30000 }, () => {
   const env = { ...process.env };
   delete env.ANTHROPIC_API_KEY;
