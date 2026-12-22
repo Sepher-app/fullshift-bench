@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { KINDS, usageOf, addUsage, usdOf } from '../runner/meter-usage.mjs'
+import { readFileSync } from 'node:fs'
+import { KINDS, usageOf, addUsage, usdOf, loadPrices } from '../runner/meter-usage.mjs'
 
 const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0 }
 const only = (o) => ({ ...zero, ...o })
@@ -63,4 +64,35 @@ test('usdOf prices each kind, 1 hour writes at their own rate', () => {
 test('usdOf throws naming a kind with tokens and no price', () => {
   assert.throws(() => usdOf(only({ cacheWrite1h: 5 }), { input: 3, output: 15, cacheRead: 0.3, cacheWrite5m: 3.75 }), /cacheWrite1h/)
   assert.equal(usdOf(zero, { input: 3 }), 0)
+})
+
+test('usageOf and usdOf count web searches at 0.01 dollars each', () => {
+  const got = usageOf(JSON.stringify({ usage: { server_tool_use: { web_search_requests: 4 } } }), 'application/json')
+  assert.equal(got.webSearch, 4)
+  assert.ok(Math.abs(usdOf(got, { webSearch: 0.01 }) - 0.04) < 1e-12)
+  assert.throws(() => usdOf(got, { input: 1 }), /webSearch/)
+})
+
+test('runner/prices.json holds the listed prices and Haiku’s higher ones past 100,000 input tokens, cache included', () => {
+  const prices = loadPrices()
+  const per = (model, usage) => (usdOf(only(usage), prices[model]) * 1e6) / Object.values(usage).reduce((a, b) => a + b, 0)
+  const rates = {
+    'claude-opus-5-6': { input: 4, cacheWrite5m: 5, cacheWrite1h: 8, cacheRead: 0.2, output: 20 },
+    'claude-sonnet-5-6': { input: 2, cacheWrite5m: 2.5, cacheWrite1h: 4, cacheRead: 0.1, output: 10 },
+    'claude-haiku-5-5': { input: 0.1, cacheWrite5m: 0.125, cacheWrite1h: 0.2, cacheRead: 0.01, output: 0.5 },
+  }
+  for (const [model, kinds] of Object.entries(rates)) {
+    for (const [kind, rate] of Object.entries(kinds)) assert.ok(Math.abs(per(model, { [kind]: 1000 }) - rate) < 1e-9, `${model} ${kind}`)
+  }
+  const haiku = prices['claude-haiku-5-5']
+  const high = { input: 60000, cacheRead: 40001, output: 10 }
+  assert.ok(Math.abs(usdOf(only(high), haiku) - (60000 * 0.5 + 40001 * 0.05 + 10 * 2.5) / 1e6) < 1e-12)
+  const high2 = { cacheWrite5m: 100001 }
+  assert.ok(Math.abs(usdOf(only(high2), haiku) - (100001 * 0.625) / 1e6) < 1e-12)
+  const edge = { input: 60000, cacheRead: 40000 }
+  assert.ok(Math.abs(usdOf(only(edge), haiku) - (60000 * 0.1 + 40000 * 0.01) / 1e6) < 1e-12)
+  assert.equal(prices['claude-opus-5-6'].webSearch, 0.01)
+  const file = JSON.parse(readFileSync(new URL('../runner/prices.json', import.meta.url), 'utf8'))
+  assert.equal(file.date, '2026-12-22')
+  assert.equal(file.source, 'https://platform.claude.com/docs/en/about-claude/pricing')
 })
