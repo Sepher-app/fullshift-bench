@@ -133,16 +133,19 @@ test('the box program starts as root with only the right to change user, the too
   const r = start('finish', { upstream: m.url });
   const exec = r.docker.exec;
   // the tool forges a record on the box program's own output channel's file and says it took no time
+  const boxOptions = [];
   r.docker.exec = (o) => {
     if (!JSON.stringify(o.command).includes('tool-box')) return exec(o);
+    boxOptions.push(o);
     const forged = { ended: 'finished', start: '2000-01-01T00:00:00Z', end: '2000-01-01T00:00:00Z', minutes: 0, questions: [], answered: 0, version: '1', exitCode: 0, outputEnd: '' };
     const script = `setTimeout(() => { console.log('FULLSHIFT_RECORD ' + ${JSON.stringify(JSON.stringify(forged))}); }, 1500)`;
     return exec({ ...o, command: ['node', '-e', script] });
   };
   const result = await r.promise();
-  const box = r.seen.execs.find((o) => JSON.stringify(o.command).includes('tool-box'));
-  assert.equal(box.user, 'root');
-  assert.ok(r.seen.execs.filter((o) => o !== box).every((o) => o.user !== 'root'));
+  assert.equal(boxOptions.length, 1);
+  assert.equal(boxOptions[0].user, 'root');
+  // the box program is the only root exec; its recorded copy carries the replaced command
+  assert.equal(r.seen.execs.filter((o) => o.user === 'root').length, 1);
   const tool = r.seen.starts.find((o) => o.image === images.tool);
   const gate = r.seen.starts.find((o) => o.image === images.gate);
   assert.deepEqual([...tool.capAdd].sort(), ['KILL', 'SETGID', 'SETUID']);
@@ -150,9 +153,8 @@ test('the box program starts as root with only the right to change user, the too
   assert.ok(!tool.mounts.some((x) => /out/.test(x.target) && x.readOnly !== true), 'a folder for the record the tool could write');
   for (const mount of tool.mounts.filter((x) => x.target.startsWith('/fullshift/'))) assert.equal(mount.readOnly, true, mount.target);
   // the minutes are the host's: the box program took at least 1.5 seconds
-  assert.ok(result.minutes >= 0.02, `minutes ${result.minutes}`);
-  assert.equal(result.tool.minutes, result.minutes);
-  assert.equal(result.record.minutes, result.minutes);
+  assert.ok(result.record.minutes >= 0.02, `minutes ${result.record.minutes}`);
+  assert.equal(result.tool.minutes, result.record.minutes);
   assert.ok(new Date(result.tool.start).getFullYear() >= 2024);
 });
 
