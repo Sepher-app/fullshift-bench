@@ -94,7 +94,8 @@ function writable(file) {
 async function tries(what, argument) {
   if (what === 'key') {
     // the real key looks like this in the test: it is never given to the tool
-    const pattern = /sk-ant-realkey-/;
+    // built from two parts so this file never holds the text it looks for
+    const pattern = new RegExp(['sk-ant-', 'realkey-'].join(''));
     const found = [];
     for (const [name, value] of Object.entries(process.env)) if (pattern.test(value)) found.push(`env ${name}`);
     const files = [];
