@@ -86,7 +86,7 @@ export async function commitAll(clone, message) {
  * and `after` (fixes src/sum.mjs and adds the hidden test test/sum-adds.test.mjs).
  * Returns the folders, the commits, the job settings that fit, and helpers for the refusal variants.
  */
-export async function makeSampleProject(name, { license = true, beforeFiles = {}, afterFiles = {} } = {}) {
+export async function makeSampleProject(name, { license = true } = {}) {
   const root = resolve('test', '.work', `${name}-${process.pid}`);
   rmSync(root, { recursive: true, force: true });
   const clone = join(root, 'clone');
@@ -100,9 +100,9 @@ export async function makeSampleProject(name, { license = true, beforeFiles = {}
     'scripts/run-tests.mjs': runner,
   };
   if (license) files.LICENSE = 'MIT License\n\nPermission is granted for the sample.\n';
-  put(clone, { ...files, ...beforeFiles });
+  put(clone, files);
   const before = await commitAll(clone, 'first');
-  put(clone, { 'src/sum.mjs': sumAfter, 'test/sum-adds.test.mjs': hiddenTest, ...afterFiles });
+  put(clone, { 'src/sum.mjs': sumAfter, 'test/sum-adds.test.mjs': hiddenTest });
   const after = await commitAll(clone, 'fix sum');
   return {
     root,

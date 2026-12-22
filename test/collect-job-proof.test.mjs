@@ -124,15 +124,22 @@ test('a project whose setup writes node_modules is collected only with setup run
     "writeFileSync('node_modules/sample-dep/index.mjs', 'export const double = (n) => n * 2;\\n');\n";
   const hidden =
     "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\n" +
-    "import { sum } from '../src/sum.mjs';\nimport { double } from '../node_modules/sample-dep/index.mjs';\n" +
-    "test('sum doubled', () => assert.equal(double(sum(2, 3)), 10));\n";
-  const project = await makeSampleProject('proof-setup', {
-    beforeFiles: { 'sample-install.mjs': install },
-    afterFiles: { 'test/sum-adds.test.mjs': hidden },
-  });
+    "import { triple } from '../src/triple.mjs';\nimport { double } from '../node_modules/sample-dep/index.mjs';\n" +
+    "test('triple doubled', () => assert.equal(double(triple(1)), 6));\n";
+  const project = await makeSampleProject('proof-setup');
   try {
-    await refused(project, { setup: [] }, /point|fail|hidden/i);
-    const { folder } = await collectJob(options(project, { setup: [['node', 'sample-install.mjs']] }));
+    const before = await project.extraCommit({ 'sample-install.mjs': install });
+    const after = await project.extraCommit({
+      'src/triple.mjs': 'export const triple = (n) => n * 3;\n',
+      'test/sum-adds.test.mjs': hidden,
+    });
+    const more = {
+      before,
+      after,
+      hiddenTests: ['node', 'scripts/run-tests.mjs', 'test/sum-adds.test.mjs'],
+    };
+    await refused(project, { ...more, setup: [] }, /point|fail|hidden/i);
+    const { folder } = await collectJob(options(project, { ...more, setup: [['node', 'sample-install.mjs']] }));
     assert.deepEqual(readJob(folder).setup, [['node', 'sample-install.mjs']]);
     assert.equal(existsSync(join(folder, 'start', 'node_modules')), false);
     assert.ok(readFileSync(join(folder, 'job.json'), 'utf8').includes('sample-install.mjs'));
