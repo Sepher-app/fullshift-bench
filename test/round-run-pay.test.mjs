@@ -78,6 +78,15 @@ test('the list price of plan runs is not counted against the limit, and the part
   assert.ok(Math.abs(part.spentUsd - (0.25 + part.reviewerUsd)) < 1e-9);
 });
 
+test('a round whose limit is below the most the key may pay starts no run and names every slot as refused', async () => {
+  const { planRound } = await import('../runner/round.mjs');
+  const keyMost = planRound(await makeRound('probe2')).maxUsd;
+  const round = await makeRound('toolow', { limitUsd: keyMost / 2 });
+  const { calls, part } = await runIt('toolow', round);
+  assert.equal(calls.length, 0);
+  assert.equal(part.refused.length, 2);
+});
+
 test('the plan token is taken out of every file the round writes', async () => {
   const round = await makeRound('leak');
   const named = { ...round, name: `leak-${TOKEN}` };
