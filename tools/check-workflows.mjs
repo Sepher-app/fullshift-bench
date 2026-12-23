@@ -166,7 +166,7 @@ export function checkRoundWorkflow(text) {
       }
       return null;
     };
-    if (direct('if') !== "github.ref == 'refs/heads/main'") problems.push(`${f}: job "${job.name}" must have if: github.ref == 'refs/heads/main'.`);
+    if (direct('if')?.replace(/['"]/g, '') !== 'github.ref == refs/heads/main') problems.push(`${f}: job "${job.name}" must have if: github.ref == 'refs/heads/main'.`);
     if (direct('runs-on') !== 'ubuntu-latest') problems.push(`${f}: job "${job.name}" must run on ubuntu-latest.`);
     if (job.name === 'run' && direct('environment') !== 'round') problems.push(`${f}: job "run" must use environment: round.`);
     for (const script of runScripts(job.lines)) {
