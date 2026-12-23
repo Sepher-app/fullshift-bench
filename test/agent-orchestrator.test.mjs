@@ -75,6 +75,22 @@ test('a wait result is done on exit 0, a question on exit 3, and otherwise a fai
   assert.ok(odd.why && odd.why.length > 0);
 });
 
+test('a wait that ends with another exit, or a status that does not fit its exit, is a failure that shows the output and the exit', async () => {
+  const { nextStep } = await loadDriver();
+  assert.equal(nextStep(1, '{"status":"needs_input"}').step, 'failed');
+  assert.equal(nextStep(3, '{"status":"done"}').step, 'failed');
+  const shown = nextStep(2, 'strange words');
+  assert.match(shown.why, /exit 2/);
+  assert.match(shown.why, /strange words/);
+  assert.match(nextStep(2, '').why, /no output/);
+});
+
+test('a failed ao program is reported with its output and its error text, and a good one passes', async () => {
+  const { mustSucceed } = await loadDriver();
+  assert.doesNotThrow(() => mustSucceed('ao x', { code: 0, stdout: 'a', stderr: 'b' }));
+  assert.throws(() => mustSucceed('ao x', { code: 1, stdout: 'out text ', stderr: 'err text' }), /ao x failed: out text err text/);
+});
+
 test('the question text is what follows "asks: ", or the whole output when that form is missing', async () => {
   const { questionFrom } = await loadDriver();
   const table = [
