@@ -36,11 +36,11 @@ function folder(name, records) {
 
 test('the round file carries version and paidBy per run and the key and plan money apart', () => {
   const planTool = plan.runs[0].tool;
-  const records = plan.runs.map((run) => record(run, run.tool === planTool ? { paidBy: 'plan', version: '2.3.4' } : {}));
+  const records = plan.runs.map((run) => record(run, run.tool === planTool ? { paidBy: 'plan', version: '2.3.4', modelUsd: 0.5 } : {}));
   const out = collectRound({ round, recordsDir: folder('fields', records) });
-  const planUsd = records.filter((r) => r.paidBy === 'plan').length * 1.5;
-  const keyUsd = records.filter((r) => r.paidBy === 'key').length * 1.5;
-  assert.ok(planUsd > 0);
+  const planUsd = records.filter((r) => r.paidBy === 'plan').reduce((s, r) => s + r.modelUsd, 0);
+  const keyUsd = records.filter((r) => r.paidBy === 'key').reduce((s, r) => s + r.modelUsd, 0);
+  assert.ok(planUsd > 0 && keyUsd > 0 && planUsd !== keyUsd);
   assert.equal(out.spentPlanUsd, planUsd);
   assert.equal(out.spentKeyUsd, keyUsd + 0.25);
   assert.equal(out.spentUsd, planUsd + keyUsd + 0.25);
