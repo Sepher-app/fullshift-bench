@@ -43,7 +43,7 @@ const OPEN_FILES = ['chmod', '-R', 'a+rX', '/work'];
  * started from a fixed node with a fixed PATH, standing in '/' and never in the job's folder.
  * Everything else runs as fullshift, so no code of the tool or the job ever runs as root.
  */
-export function toolContainerSteps({ setup = [], request, limitMs, hasFiles: withFiles = false }) {
+export function toolContainerSteps({ setup = [], request, limitMs, hasFiles: withFiles }) {
   const steps = setup.map((command) => ({ id: 'setup', user: 'fullshift', command, env: {}, workdir: '/work' }));
   if (withFiles) {
     steps.push({ id: 'settings', user: 'fullshift', command: ['node', '/fullshift/runner/home-files.mjs', '/fullshift/connector.mjs'], env: {}, workdir: '/work' });
