@@ -38,7 +38,7 @@ async function run(request) {
 
 test('a finishing Claude Code run is finished, with its version and its file in the job folder', async () => {
   const { r, dir } = await run('fix the bug');
-  assert.equal(r.ended, 'finished');
+  assert.equal(r.ended, 'finished', `exit ${r.exitCode}: ${r.outputEnd}`);
   assert.equal(r.version, '9.9.9');
   assert.equal(r.answered, 0);
   assert.ok(fs.existsSync(path.join(dir, 'done.txt')));
@@ -46,7 +46,7 @@ test('a finishing Claude Code run is finished, with its version and its file in 
 
 test('a Claude Code run that asks one question gets one answer and then finishes', async () => {
   const { r, dir } = await run('ask');
-  assert.equal(r.ended, 'finished');
+  assert.equal(r.ended, 'finished', `exit ${r.exitCode}: ${r.outputEnd}`);
   assert.equal(r.answered, 1);
   assert.deepEqual(r.questions, ['Which file should I change?']);
   assert.ok(fs.existsSync(path.join(dir, 'done.txt')));

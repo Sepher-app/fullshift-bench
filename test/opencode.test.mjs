@@ -44,7 +44,7 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, name), 'ut
 
 test('an OpenCode run that waits for its stdin to end is finished, with its version without the v', async () => {
   const { r, dir } = await run('fix the bug', { ANTHROPIC_MODEL: 'claude-opus-5-6' });
-  assert.equal(r.ended, 'finished');
+  assert.equal(r.ended, 'finished', `exit ${r.exitCode}: ${r.outputEnd}`);
   assert.equal(r.version, '9.9.9');
   assert.equal(r.answered, 0);
   assert.ok(fs.existsSync(path.join(dir, 'done.txt')));
@@ -55,7 +55,7 @@ test('an OpenCode run that waits for its stdin to end is finished, with its vers
 
 test('a question at the end of a turn is answered by a second start with --session', async () => {
   const { r, dir } = await run('ask');
-  assert.equal(r.ended, 'finished');
+  assert.equal(r.ended, 'finished', `exit ${r.exitCode}: ${r.outputEnd}`);
   assert.equal(r.answered, 1);
   assert.deepEqual(r.questions, ['Which file should I change?']);
   assert.ok(fs.existsSync(path.join(dir, 'done.txt')));

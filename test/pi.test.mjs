@@ -44,7 +44,7 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, name), 'ut
 
 test('a finishing Pi run is finished, with its version and its file in the job folder', async () => {
   const { r, dir } = await run('fix the bug');
-  assert.equal(r.ended, 'finished');
+  assert.equal(r.ended, 'finished', `exit ${r.exitCode}: ${r.outputEnd}`);
   assert.equal(r.version, '9.9.9');
   assert.equal(r.answered, 0);
   assert.ok(fs.existsSync(path.join(dir, 'done.txt')));
@@ -52,13 +52,13 @@ test('a finishing Pi run is finished, with its version and its file in the job f
 
 test('a Pi run is not ended at agent_end: work done before agent_settled is kept', async () => {
   const { r, dir } = await run('slow');
-  assert.equal(r.ended, 'finished');
+  assert.equal(r.ended, 'finished', `exit ${r.exitCode}: ${r.outputEnd}`);
   assert.ok(fs.existsSync(path.join(dir, 'done.txt')));
 });
 
 test('a Pi run that asks one question in its text gets one answer and then finishes', async () => {
   const { r, dir } = await run('ask');
-  assert.equal(r.ended, 'finished');
+  assert.equal(r.ended, 'finished', `exit ${r.exitCode}: ${r.outputEnd}`);
   assert.equal(r.answered, 1);
   assert.deepEqual(r.questions, ['Which file should I change?']);
   assert.ok(fs.existsSync(path.join(dir, 'done.txt')));
@@ -75,7 +75,7 @@ test('a waiting extension dialog is answered in its own form and counted; a fire
   ];
   for (const [method, answered, form] of table) {
     const { r, dir } = await run(`ui:${method}`);
-    assert.equal(r.ended, 'finished', method);
+    assert.equal(r.ended, 'finished', `${method}: exit ${r.exitCode}: ${r.outputEnd}`);
     assert.equal(r.answered, answered, method);
     if (form) {
       const c = read(dir, `ui-${method}.json`);
@@ -88,7 +88,7 @@ test('a waiting extension dialog is answered in its own form and counted; a fire
 
 test('a select dialog with nothing to choose is cancelled, not answered with a value', async () => {
   const { r, dir } = await run('ui:selectnone');
-  assert.equal(r.ended, 'finished');
+  assert.equal(r.ended, 'finished', `exit ${r.exitCode}: ${r.outputEnd}`);
   assert.equal(r.answered, 1);
   assert.equal(read(dir, 'ui-selectnone.json').cancelled, true);
 });
@@ -100,7 +100,7 @@ test('a model maker error that Pi gives up on is crashed, not left hanging', asy
 
 test('the model and PI_OFFLINE reach Pi from the env', async () => {
   const { r, dir } = await run('fix', { ANTHROPIC_MODEL: 'claude-opus-5-6' });
-  assert.equal(r.ended, 'finished');
+  assert.equal(r.ended, 'finished', `exit ${r.exitCode}: ${r.outputEnd}`);
   const seen = read(dir, 'seen.json');
   assert.ok(seen.args.join(' ').includes('claude-opus-5-6'));
   assert.ok(seen.args.join(' ').startsWith('--mode rpc --no-session'));

@@ -43,7 +43,7 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, name), 'ut
 
 test('a finishing Cline run is finished, with its version, no answers and its file in the job folder', async () => {
   const { r, dir } = await run('fix the bug', { ANTHROPIC_MODEL: 'claude-test-model' });
-  assert.equal(r.ended, 'finished');
+  assert.equal(r.ended, 'finished', `exit ${r.exitCode}: ${r.outputEnd}`);
   assert.equal(r.version, '9.9.9');
   assert.equal(r.answered, 0);
   assert.ok(fs.existsSync(path.join(dir, 'done.txt')));
@@ -60,7 +60,7 @@ test('a Cline run that ends with finishReason error is crashed, not finished', a
 
 test('a request that begins with a dash reaches Cline as its prompt, not as an option', async () => {
   const { r, dir } = await run('-x begins with a dash');
-  assert.equal(r.ended, 'finished');
+  assert.equal(r.ended, 'finished', `exit ${r.exitCode}: ${r.outputEnd}`);
   assert.equal(read(dir, 'seen.json').prompt, '-x begins with a dash');
 });
 
