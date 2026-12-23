@@ -105,3 +105,15 @@ test('OpenCode lines: stop with a question mark asks, stop otherwise finishes, e
   assert.equal(again.input, 'yes');
   assert.deepEqual(again.args.slice(-2), ['--session', 's1']);
 });
+
+test('OpenCode: a line that is JSON null, or text without text, or another line type carrying text, never changes the answer', async () => {
+  const c = await loadConnector();
+  const line = (o) => JSON.stringify({ sessionID: 's1', ...o });
+  const stop = line({ type: 'step_finish', part: { reason: 'stop' } });
+  const r = c.start({ request: 'x', env: {} });
+  assert.equal(r.read('null'), null);
+  assert.equal(r.read('7'), null);
+  assert.equal(r.read(line({ type: 'text', part: {} })), null);
+  assert.equal(r.read(line({ type: 'step_start', part: { text: 'Really?' } })), null);
+  assert.deepEqual(r.read(stop), { finished: true });
+});
