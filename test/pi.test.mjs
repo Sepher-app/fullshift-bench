@@ -6,7 +6,11 @@ import { fileURLToPath } from 'node:url';
 
 // Loaded inside each run so a missing module fails each test, not the whole file.
 const runTool = async (options) => (await import('../runner/run-tool.mjs')).runTool(options);
-const loadConnector = async () => (await import('../runner/connectors/pi.mjs')).default;
+const loadConnector = async () => {
+  const file = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'runner', 'connectors', 'pi.mjs');
+  assert.ok(fs.existsSync(file), 'the Pi connector (runner/connectors/pi.mjs, code under test) is not written yet');
+  return (await import('../runner/connectors/pi.mjs')).default;
+};
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const work = path.join(here, '.work', `pi-${process.pid}`);
