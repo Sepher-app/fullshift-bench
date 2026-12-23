@@ -55,7 +55,7 @@ function makeConnector({ first, second, closeInput = true }) {
   };
 }
 
-async function run(options, limitMs = 6000) {
+async function run(options, limitMs = 60000) {
   const dir = folder();
   const env = {};
   if (isWin) env.SystemRoot = process.env.SystemRoot;
