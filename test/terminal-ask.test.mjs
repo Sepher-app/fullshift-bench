@@ -115,14 +115,14 @@ test('a hidden answer shows the question, no letter, no star, and a new line aft
   const answer = asker.askHidden('Key: ');
   await tick();
   assert.match(screen.text(), /Key:/);
-  await typeEach(input, 'zq7y');
+  await typeEach(input, 'zq7w');
   input.write('\x7f');
   await tick();
   await typeEach(input, 'x');
   input.write('\r');
   assert.equal(await answer, 'zq7x');
   const raw = screen.raw();
-  for (const ch of ['z', 'q', '7', 'y', 'x', '*']) {
+  for (const ch of ['z', 'q', '7', 'w', 'x', '*']) {
     assert.ok(!raw.includes(ch), `output must not hold "${ch}"`);
   }
   assert.match(screen.text(), /Key:/);
