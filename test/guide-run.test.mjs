@@ -71,6 +71,33 @@ test('while the run goes, a line shows the minutes and the dollars so far, or th
   assert.ok(lines.some((l) => /\$0\.42/.test(l)), 'dollars once the meter gave them');
 });
 
+test('the minutes count from the start of the run, not from the clock itself', async () => {
+  let clock = 500 * 60000;
+  const t = await setup({
+    everyMs: 10,
+    now: () => clock,
+    run: async () => {
+      clock += 2 * 60000 + 1000;
+      await sleep(60);
+      return { record: { ...RECORD }, records: [] };
+    },
+  });
+  await guide(t.options);
+  const lines = t.said.filter((l) => /Still running/.test(l));
+  assert.ok(lines.length >= 1);
+  assert.ok(lines.every((l) => /\b2 minutes/.test(l)), lines.join('|'));
+});
+
+test('a plan run gets the plan token, a key run gets no plan token', async () => {
+  const plan = await setup();
+  await guide(plan.options);
+  assert.equal(plan.calls[0].planToken, TOKEN);
+  const key = await setup({ env: {}, answers: ['', '', 'key', '', '', 'yes'] });
+  await guide(key.options);
+  assert.equal(key.calls[0].pay, 'key');
+  assert.ok(!('planToken' in key.calls[0]));
+});
+
 test('Ctrl+C stops the run, says so, ends with 130 and opens no page', async () => {
   let opened = 0;
   let aborted = false;
