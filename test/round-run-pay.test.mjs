@@ -87,6 +87,31 @@ test('a round whose limit is below the most the key may pay starts no run and na
   assert.equal(part.refused.length, 2);
 });
 
+// asks the round's own "may the second try start" question with a first try that cost `usd`
+async function secondTryAllowed(name, tool, pay, usd, roomUsd) {
+  const { planRound } = await import('../runner/round.mjs');
+  const extra = { tools: [tool], pay };
+  const most = planRound(await makeRound(`${name}-probe`, extra)).maxUsd;
+  const round = await makeRound(name, { ...extra, limitUsd: most + roomUsd });
+  const answers = [];
+  const runOne = async (options) => {
+    const record = { slot: options.label.slot, paidBy: options.pay, modelUsd: usd };
+    answers.push(options.mayRetry(record));
+    return { record, records: [record] };
+  };
+  await runIt(name, round, { options: { runOne } });
+  return answers[0];
+}
+
+test('a second try after a first try the key paid starts only when that money still fits in the limit', async () => {
+  assert.equal(await secondTryAllowed('retry-key-no', 'pi', {}, 1, 0.5), false);
+  assert.equal(await secondTryAllowed('retry-key-yes', 'pi', {}, 1, 1.5), true);
+});
+
+test('a second try after a plan run is not held back by the list price of the first try', async () => {
+  assert.equal(await secondTryAllowed('retry-plan', 'claude-code', { 'claude-code': 'plan' }, 500, 0.01), true);
+});
+
 test('the plan token is taken out of every file the round writes', async () => {
   const round = await makeRound('leak');
   const named = { ...round, name: `leak-${TOKEN}` };
