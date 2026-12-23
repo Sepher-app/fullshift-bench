@@ -49,7 +49,9 @@ export function collectRound({ round, recordsDir }) {
   for (const record of records) {
     const planned = bySlot.get(record.slot);
     if (!planned) throw new Error(`The record ${record.file} is for slot ${record.slot}, which is not in the plan of round ${round.name}.`);
-    if (record.tool !== planned.tool || record.job !== planned.job || record.n !== planned.n) {
+    // a stand-in record is labelled "stand-in <round tool name>"
+    const plannedTool = record.standIn === true ? `stand-in ${planned.tool}` : planned.tool;
+    if (record.tool !== plannedTool || record.job !== planned.job || record.n !== planned.n) {
       throw new Error(`The record for slot ${record.slot} (${record.file}) is of ${record.tool} / ${record.job} / ${record.n}, but the plan has ${planned.tool} / ${planned.job} / ${planned.n} there.`);
     }
     if (record.scored !== true) {
