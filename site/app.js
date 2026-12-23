@@ -1,5 +1,5 @@
 import { costOf, RATES, scoreRound } from './score.js'
-import { earlyNote, planTools } from './early.js'
+import { earlyNote, homeNote, planTools } from './early.js'
 
 const $ = (id) => document.getElementById(id)
 const el = (tag, props = {}, ...kids) => {
@@ -160,9 +160,14 @@ load('data/round.json').then((round) => {
   const note = earlyNote(round)
   $('early').hidden = note === null
   $('early').textContent = note ?? ''
+  const home = homeNote(round)
+  $('home').hidden = home === null
+  $('home').textContent = home ?? ''
   const tools = [...new Set(round.runs.map((r) => r.tool))]
+  const pairs = tools.length > 1
+  $('compare').hidden = !pairs
   for (const id of ['a', 'b']) $(id).append(...tools.map((t) => el('option', {}, t)))
-  $('b').value = tools[1]
+  if (pairs) $('b').value = tools[1]
   const form = $('rates')
   const rates = () => Object.fromEntries(Object.entries(RATES).map(([k, usual]) => {
     const v = form.elements[k].valueAsNumber
@@ -175,12 +180,12 @@ load('data/round.json').then((round) => {
     drawShift(round, usual)
     drawScore(round, rows)
     drawTable(round, rows)
-    drawPair(round, now)
+    if (pairs) drawPair(round, now)
   }
   redraw = draw
   draw()
   form.addEventListener('input', draw)
   form.addEventListener('reset', () => setTimeout(draw))
   form.addEventListener('submit', (e) => e.preventDefault())
-  for (const id of ['a', 'b']) $(id).addEventListener('change', () => drawPair(round, rates()))
+  if (pairs) for (const id of ['a', 'b']) $(id).addEventListener('change', () => drawPair(round, rates()))
 }).catch(() => ($('shift').textContent = 'The results did not load. Reload the page.'))
