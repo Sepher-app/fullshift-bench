@@ -1,0 +1,133 @@
+// The real Pi and the real Claude Code, each in the image of its own connector, send a request
+// to a stand-in model maker through the meter. `npm test` never reaches this file;
+// `npm run test:docker` does. No real model and no real key is used.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startProgram } from '../../runner/process.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const SKIP_LINE = 'Docker tests skipped: no Docker on this computer.';
+const KEY = 'sk-ant-realkey-' + 'z'.repeat(30);
+const MODEL = 'claude-opus-5-6';
+const tools = [
+  { name: 'Pi', file: join(root, 'runner', 'connectors', 'pi.mjs'), pinned: /^@earendil-works\/pi-coding-agent@(\d[^@]*)$/ },
+  { name: 'Claude Code', file: join(root, 'runner', 'connectors', 'claude-code.mjs'), pinned: /^@anthropic-ai\/claude-code@(\d[^@]*)$/ },
+];
+
+// the real tools ask for a streamed answer, so the stand-in maker must give one
+test('a stand-in model maker answers streamed and plain requests without a key', () => {
+  assert.ok(existsSync(join(root, 'test', 'docker', 'stream-maker-main.mjs')), 'test/docker/stream-maker-main.mjs is missing');
+  const text = readFileSync(join(root, 'test', 'docker', 'stream-maker-main.mjs'), 'utf8');
+  assert.match(text, /text\/event-stream/, 'it does not answer with server-sent events');
+  assert.match(text, /stream/, 'it does not look at stream: true');
+});
+
+function runDocker(args) {
+  return new Promise((resolvePromise, reject) => {
+    const child = startProgram('docker', args, { cwd: root, env: process.env });
+    let stdout = '';
+    child.on('error', reject);
+    child.stdout.on('data', (d) => (stdout += d));
+    child.stderr.resume();
+    child.on('close', (code) => resolvePromise({ code, stdout }));
+  });
+}
+
+async function dockerAvailable() {
+  try {
+    const { isAvailable } = await import('../../runner/docker.mjs');
+    return await isAvailable();
+  } catch {
+    return false;
+  }
+}
+
+const available = await dockerAvailable();
+
+if (!available) {
+  test('Docker tests need Docker', () => {
+    if (process.env.FULLSHIFT_DOCKER_REQUIRED === '1') {
+      assert.fail('Docker is required here (FULLSHIFT_DOCKER_REQUIRED=1) but is not available on this computer.');
+    }
+    console.log(SKIP_LINE);
+  });
+} else {
+  const realDocker = await import('../../runner/docker.mjs');
+  const { runOnce } = await import('../../runner/run-once.mjs');
+  const { imagesForRun } = await import('../../runner/images.mjs');
+
+  function dockerWithMaker(images) {
+    return {
+      ...realDocker,
+      async startContainer(options) {
+        if (options.name === realDocker.names(options.runId).gate) {
+          const name = `fullshift-${options.runId}-maker`;
+          await realDocker.startContainer({
+            runId: options.runId,
+            name,
+            image: images.base,
+            networks: [realDocker.names(options.runId).outer],
+            mounts: [{ source: join(root, 'test', 'docker'), target: '/maker', readOnly: true }],
+            command: ['node', '/maker/stream-maker-main.mjs'],
+          });
+          const address = await realDocker.addressOf({ name, network: realDocker.names(options.runId).outer });
+          options = { ...options, env: { ...options.env, FULLSHIFT_UPSTREAM: `http://${address}:8080` } };
+        }
+        return realDocker.startContainer(options);
+      },
+    };
+  }
+
+  let counter = 0;
+  function scratch() {
+    const dir = resolve(root, 'test', '.work', `tools-${process.pid}-${counter++}`);
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(join(dir, 'work'), { recursive: true });
+    mkdirSync(join(dir, 'out'), { recursive: true });
+    return dir;
+  }
+
+  async function leftOf(runId) {
+    const containers = await runDocker(['ps', '-a', '--filter', `name=fullshift-${runId}`, '--format', '{{.Names}}']);
+    const networks = await runDocker(['network', 'ls', '--filter', `name=fullshift-${runId}`, '--format', '{{.Name}}']);
+    return [...containers.stdout.split(/\s+/), ...networks.stdout.split(/\s+/)].filter(Boolean);
+  }
+
+  for (const tool of tools) {
+    test(`the real ${tool.name} builds, reports its pinned version and sends a request through the meter`, { timeout: 1500000 }, async () => {
+      const connector = (await import(pathToUrl(tool.file))).default;
+      const pin = connector.packages.map((p) => tool.pinned.exec(p)).find(Boolean);
+      assert.ok(pin, `${tool.name} has no pinned package`);
+
+      const images = await imagesForRun(tool.file, { docker: realDocker, root });
+      assert.ok(images.base && images.tool && images.gate, 'imagesForRun gave no base, tool and gate');
+
+      const dir = scratch();
+      const folder = join(dir, 'a-job');
+      cpSync(join(root, 'test', 'sample-job'), folder, { recursive: true });
+      const done = await runOnce({
+        job: folder, connector: tool.file, key: KEY, model: MODEL, outDir: join(dir, 'out'), workDir: join(dir, 'work'),
+        docker: dockerWithMaker(images), images, timeLimitMs: 300000,
+        reviewer: async () => ({ verdict: 'merge', reason: 'Looks right.' }),
+      });
+
+      assert.notEqual(done.record.ended, 'not found', done.record.why);
+      assert.equal(done.record.version, pin[1], 'the record does not hold the pinned version');
+      const meter = done.gate?.meter;
+      assert.ok(typeof meter?.requests === 'number' && meter.requests >= 1, `the meter counted no request: ${JSON.stringify(done.gate)}`);
+      const usage = meter.models?.[MODEL]?.usage;
+      assert.ok(usage, `the meter counted nothing for ${MODEL}: ${JSON.stringify(done.gate)}`);
+      const tokens = Object.values(usage).reduce((n, v) => n + (typeof v === 'number' ? v : 0), 0);
+      assert.ok(tokens > 0, 'the meter counted no tokens for the model');
+      assert.ok(!JSON.stringify(done.record).includes(KEY), 'the made-up key is in the record');
+      assert.deepEqual(await leftOf(done.runId), [], `something of run ${done.runId} is left`);
+    });
+  }
+}
+
+function pathToUrl(file) {
+  return new URL('file:///' + file.replace(/\\/g, '/').replace(/^\//, '')).href;
+}
