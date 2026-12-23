@@ -5,19 +5,125 @@ import { pathToFileURL } from 'node:url';
 import { runDriver, outputTail } from './shared.mjs';
 
 const TOOL_FOLDER = '/opt/ao/resources/daemon';
-const SERVE_WAIT_MS = 120000;
+const MAX_EMPTY_WAITS = 5;
 
-function lastJson(text) {
-  const lines = String(text ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
-  for (let i = lines.length - 1; i >= 0; i--) {
+/** The JSON value (object or list) in the output: the whole text, or what follows noise before it. */
+export function readJson(text) {
+  const s = String(text ?? '').trim();
+  if (!s) return null;
+  const lines = s.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    if (i > 0 && !/^[{[]/.test(lines[i].trim())) continue;
     try {
-      const v = JSON.parse(lines[i]);
+      const v = JSON.parse(lines.slice(i).join('\n'));
       if (v && typeof v === 'object') return v;
     } catch {
-      // not JSON: look at the line before
+      // not JSON from here: try from the next line
     }
   }
   return null;
+}
+const lastJson = readJson;
+
+const asText = (v) => (typeof v === 'string' ? v.trim() : '');
+
+/** The list of waiting requests in the output of `ao session answer <id> --json`, or null when it is not that JSON. */
+export function pendingFrom(output) {
+  const v = readJson(output);
+  if (!v || Array.isArray(v) || !Array.isArray(v.pending)) return null;
+  return v.pending
+    .filter((p) => p && typeof p === 'object')
+    .map((p) => {
+      const detail = p.detail && typeof p.detail === 'object' ? p.detail : {};
+      const decisions = Array.isArray(detail.decisions)
+        ? detail.decisions.filter((d) => d && typeof d === 'object').map((d) => ({ id: asText(d.id), label: asText(d.label) }))
+        : [];
+      const props = detail.schema?.properties && typeof detail.schema.properties === 'object' ? detail.schema.properties : {};
+      return {
+        requestId: asText(p.requestId),
+        kind: p.activityKind === 'approval' || (!p.activityKind && decisions.length) ? 'approval' : 'user_input',
+        message: asText(detail.message),
+        summary: asText(p.summary),
+        command: asText(detail.command),
+        decisions,
+        properties: props,
+      };
+    });
+}
+
+/** The names of the fields a request asks for, without `x_custom` and `x_other` when `x` is a field too. */
+export function fieldNames(request) {
+  const names = Object.keys(request?.properties ?? {});
+  return names.filter((n) => {
+    const base = /_(custom|other)$/.exec(n) ? n.replace(/_(custom|other)$/, '') : null;
+    return !(base && names.includes(base));
+  });
+}
+
+const choicesOf = (field) => {
+  if (!field || typeof field !== 'object') return [];
+  const list = Array.isArray(field.enum)
+    ? field.enum
+    : [...(field.oneOf ?? []), ...(field.anyOf ?? [])].map((o) => o?.title ?? o?.const);
+  return list.filter((c) => typeof c === 'string' && c);
+};
+
+/** The words a person reads for a waiting request. */
+export function questionText(request) {
+  const names = fieldNames(request);
+  let text = request.message || request.summary || 'Agent Orchestrator asked a question';
+  if (request.kind === 'approval' && request.command) text += `\n${request.command}`;
+  if (names.length > 1) {
+    for (const n of names) {
+      const f = request.properties[n];
+      const label = asText(f?.title) || asText(f?.description) || n;
+      const choices = choicesOf(f);
+      text += `\n- ${label}${choices.length ? ` (${choices.join(', ')})` : ''}`;
+    }
+  }
+  return text;
+}
+
+const startsWithAny = (s, words) => words.some((w) => s.toLowerCase().startsWith(w));
+const OKAY = ['allow', 'accept', 'approve'];
+const REFUSE = ['deny', 'reject', 'decline', 'cancel'];
+
+/** The id of the decision to give, or null. A decision the person named wins; else allow-once; else the first not refusing. */
+export function chooseDecision(decisions, said = '') {
+  const named = decisions.find((d) => said && (d.id.toLowerCase() === said.toLowerCase() || d.label.toLowerCase() === said.toLowerCase()));
+  if (named) return named.id;
+  const once = decisions.find(
+    (d) => (startsWithAny(d.id, OKAY) || startsWithAny(d.label, OKAY)) && /once|this time|one time|just this/i.test(`${d.id} ${d.label}`),
+  );
+  if (once) return once.id;
+  const fine = decisions.find((d) => !startsWithAny(d.id, REFUSE) && !startsWithAny(d.label, REFUSE));
+  return fine ? fine.id : null;
+}
+
+/** The arguments of `ao session answer` for one request; `several` is true when more than one request waits. */
+export function answerArgs(id, request, answer, several) {
+  const args = ['session', 'answer', id];
+  if (request.kind === 'approval' || several) {
+    if (!request.requestId) throw new Error('ao session answer needs a request id, and none was given');
+    args.push('--request', request.requestId);
+  }
+  if (request.kind === 'approval') {
+    const decision = chooseDecision(request.decisions, answer);
+    if (!decision) throw new Error('the approval has no decision that can be given');
+    return [...args, '--', decision];
+  }
+  const count = Math.max(1, fieldNames(request).length);
+  return [...args, '--', ...Array.from({ length: count }, () => answer)];
+}
+
+/** What to do with the list of waiting requests: answer them, wait again, or crash after too many empty lists. */
+export function nextAction(pending, emptyInRow) {
+  if (pending.length) return { action: 'answer', emptyInRow: 0 };
+  const n = emptyInRow + 1;
+  if (n >= MAX_EMPTY_WAITS) {
+    return { action: 'crash', emptyInRow: n, why: `ao said it needs input ${n} times in a row, but nothing was waiting for an answer` };
+  }
+  return { action: 'again', emptyInRow: n };
 }
 
 /** Throws a plain error with the end of the output when a program ended with a code other than 0. */
@@ -33,11 +139,13 @@ export function taskIdFrom(output) {
 }
 
 /** What the result of `ao task wait` means: { step: 'done' | 'question' | 'failed', why? }. */
-export function nextStep(code, output) {
+export function nextStep(code, output, errorOutput = '') {
   const v = lastJson(output);
   if (code === 0 && v?.status === 'done') return { step: 'done' };
   if (code === 3 && v?.status === 'needs_input') return { step: 'question' };
-  const reason = typeof v?.reason === 'string' && v.reason ? v.reason : null;
+  const e = readJson(errorOutput)?.error;
+  const errorText = typeof e === 'string' ? e : typeof e?.message === 'string' ? e.message : '';
+  const reason = [v?.reason, errorText].find((r) => typeof r === 'string' && r) ?? null;
   return { step: 'failed', why: reason ?? `ao task wait ended with exit ${code}: ${outputTail(output, 300) || 'no output'}` };
 }
 
@@ -122,27 +230,17 @@ async function bringWorktree(run, jobFolder) {
   if (removed.code !== 0) throw new Error(`git worktree remove failed: ${outputTail(removed.stdout + removed.stderr, 500)}`);
 }
 
-async function main({ request, ask, run, start }) {
-  const server = start('ao', ['serve', '--json']);
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('ao serve did not become ready')), SERVE_WAIT_MS);
-    let buffer = '';
-    server.stdout?.on('data', (d) => {
-      buffer += d;
-      if (buffer.includes('\n')) {
-        clearTimeout(timer);
-        resolve();
-      }
-    });
-    server.on('close', (code) => {
-      clearTimeout(timer);
-      reject(new Error(`ao serve ended early with exit ${code}`));
-    });
-    server.on('error', (e) => {
-      clearTimeout(timer);
-      reject(e);
-    });
-  });
+async function main({ request, ask, run }) {
+  try {
+    await work({ request, ask, run });
+  } finally {
+    await run('ao', ['stop']).catch(() => {});
+  }
+}
+
+async function work({ request, ask, run }) {
+  // `ao serve` starts its server apart and ends by itself once it is ready.
+  mustSucceed('ao serve', await run('ao', ['serve', '--json']));
 
   const branch = (await run('git', ['rev-parse', '--abbrev-ref', 'HEAD'])).stdout.trim() || 'main';
   const added = await run('ao', ['project', 'add', '--path', process.cwd(), '--default-branch', branch, '--id', 'job', '--json']);
@@ -152,15 +250,28 @@ async function main({ request, ask, run, start }) {
   mustSucceed('ao task start', started);
   const id = taskIdFrom(started.stdout);
 
+  let emptyInRow = 0;
   for (;;) {
     const waited = await run('ao', ['task', 'wait', id, '--until', 'done', '--timeout', '24h', '--json']);
-    const next = nextStep(waited.code, waited.stdout);
+    const next = nextStep(waited.code, waited.stdout, waited.stderr);
     if (next.step === 'done') return bringWorktree(run, process.cwd());
     if (next.step === 'failed') throw new Error(next.why);
-    const shown = await run('ao', ['session', 'answer', id]);
-    const answer = await ask(questionFrom(shown.stdout));
-    const sent = await run('ao', ['session', 'answer', id, answer]);
-    mustSucceed('ao session answer', sent);
+    const shown = await run('ao', ['session', 'answer', id, '--json']);
+    mustSucceed('ao session answer', shown);
+    let pending = pendingFrom(shown.stdout);
+    if (!pending) {
+      const text = shown.stdout.trim();
+      pending = text ? [{ requestId: '', kind: 'user_input', message: questionFrom(text), summary: '', command: '', decisions: [], properties: {} }] : [];
+    }
+    const step = nextAction(pending, emptyInRow);
+    emptyInRow = step.emptyInRow;
+    if (step.action === 'crash') throw new Error(step.why);
+    if (step.action === 'again') continue;
+    for (const request of pending) {
+      const answer = await ask(questionText(request));
+      const sent = await run('ao', answerArgs(id, request, answer, pending.length > 1));
+      mustSucceed('ao session answer', sent);
+    }
   }
 }
 
