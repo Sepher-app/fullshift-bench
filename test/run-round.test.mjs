@@ -127,6 +127,28 @@ test('the reviewer money is in the round part and in no tool run', { timeout: 24
   assert.ok(records[0].modelUsd < part.spentUsd);
 });
 
+test('the dollars a reviewer has spent count against the round limit before the next slot starts', { timeout: 240000 }, async () => {
+  const m = await startFakeModelMaker({
+    status: 200,
+    json: {
+      type: 'message',
+      model: 'claude-opus-5-6',
+      stop_reason: 'end_turn',
+      content: [{ type: 'text', text: 'VERDICT: MERGE\nREASON: Looks right.' }],
+      usage: { input_tokens: 10, output_tokens: 1000000000 },
+    },
+  });
+  cleanups.push(() => m.close());
+  const probe = setup({ tries: 1 });
+  const limitUsd = runMaxUsd(probe.round, probe.round.jobs[0]) * 2.5;
+  const r = setup({ tries: 1, limitUsd });
+  await r.run({ upstream: m.url });
+  const { records, parts } = readOut(r.outDir);
+  assert.deepEqual(records.map((x) => x.slot), [0]);
+  assert.ok(parts[0].reviewerUsd > limitUsd);
+  assert.deepEqual(parts[0].refused.map((x) => x.slot), [1]);
+});
+
 test('slots runs only those slots, and the real key is in no file', { timeout: 240000 }, async () => {
   const m = await maker();
   const r = setup();
