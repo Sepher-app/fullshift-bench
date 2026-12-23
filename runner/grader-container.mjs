@@ -36,9 +36,10 @@ function takePoints(marked) {
 
 /** The proxy settings of a container, in capitals and in small letters (curl reads only the small ones). */
 export function proxyEnv(proxy, address) {
+  const noProxy = [address, '127.0.0.1', 'localhost', '::1'].join(',');
   return {
-    HTTPS_PROXY: proxy, HTTP_PROXY: proxy, NO_PROXY: address,
-    https_proxy: proxy, http_proxy: proxy, no_proxy: address,
+    HTTPS_PROXY: proxy, HTTP_PROXY: proxy, NO_PROXY: noProxy,
+    https_proxy: proxy, http_proxy: proxy, no_proxy: noProxy,
   };
 }
 
