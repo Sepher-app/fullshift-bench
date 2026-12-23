@@ -43,6 +43,9 @@ const roundJob = (over = {}) => {
     ${o.iff}
     runs-on: ${o.runsOn}
     ${o.env}
+    timeout-minutes: 360
+    strategy:
+      max-parallel: 6
     steps:
       - run: ${o.run}
 `;

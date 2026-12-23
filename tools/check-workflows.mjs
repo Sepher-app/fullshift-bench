@@ -146,10 +146,11 @@ export function checkRoundWorkflow(text) {
       const rest = on.body.slice(dispatch.index + 1);
       const inputsAt = childKeys(rest).find((k) => k.name === 'inputs');
       const names = inputsAt ? childKeys(rest.slice(inputsAt.index + 1)).map((k) => k.name) : [];
+      // round and really are needed; slots and before are optional, for running missing slots again
       for (const want of ['round', 'really']) {
         if (!names.includes(want)) problems.push(`${f}: workflow_dispatch has no input "${want}".`);
       }
-      for (const n of names) if (n !== 'round' && n !== 'really') problems.push(`${f}: workflow_dispatch has an unexpected input "${n}".`);
+      for (const n of names) if (!['round', 'really', 'slots', 'before'].includes(n)) problems.push(`${f}: workflow_dispatch has an unexpected input "${n}".`);
     }
   }
 
@@ -166,9 +167,19 @@ export function checkRoundWorkflow(text) {
       }
       return null;
     };
-    if (direct('if')?.replace(/['"]/g, '') !== 'github.ref == refs/heads/main') problems.push(`${f}: job "${job.name}" must have if: github.ref == 'refs/heads/main'.`);
+    // main only; the collect job may add that it still runs when a machine failed
+    const ifValue = direct('if')?.replace(/['"]/g, '') ?? '';
+    const mainOnly = ifValue === 'github.ref == refs/heads/main' ||
+      (job.name === 'collect' && ifValue.startsWith('github.ref == refs/heads/main && '));
+    if (!mainOnly) problems.push(`${f}: job "${job.name}" must have if: github.ref == 'refs/heads/main'.`);
     if (direct('runs-on') !== 'ubuntu-latest') problems.push(`${f}: job "${job.name}" must run on ubuntu-latest.`);
-    if (job.name === 'run' && direct('environment') !== 'round') problems.push(`${f}: job "run" must use environment: round.`);
+    if (['run', 'collect'].includes(job.name) && direct('environment') !== 'round') problems.push(`${f}: job "${job.name}" must use environment: round.`);
+    if (job.name === 'run') {
+      const text = job.lines.join('\n');
+      if (direct('timeout-minutes') !== '360') problems.push(`${f}: job "run" must have timeout-minutes: 360, the most GitHub gives.`);
+      const parallel = text.match(/^\s*max-parallel\s*:\s*(\d+)/m);
+      if (!parallel || Number(parallel[1]) > 6) problems.push(`${f}: job "run" must have max-parallel of at most 6.`);
+    }
     for (const script of runScripts(job.lines)) {
       if (script.includes('${{')) problems.push(`${f}: job "${job.name}" puts a \${{ }} value into a shell line; pass it through env: instead.`);
     }

@@ -26,6 +26,26 @@ function readJson(file) {
 
 const money = (n) => (typeof n === 'number' && Number.isFinite(n) ? n : 0);
 
+/** What the records of an earlier run of a round spent, and which slots they scored. */
+export function readEarlier({ round, dir }) {
+  let spentUsd = 0;
+  const scoredSlots = new Set();
+  for (const file of jsonFiles(dir)) {
+    const name = file.split(/[\\/]/).pop();
+    const data = readJson(file);
+    const isPart = name.startsWith('round-part-');
+    if (!isPart && !(data && typeof data === 'object' && 'runId' in data && 'slot' in data)) continue;
+    if (data?.round !== round.name) throw new Error(`The earlier file ${file} is from another round (${data?.round}), not ${round.name}.`);
+    if (isPart) {
+      spentUsd += money(data.reviewerUsd);
+    } else {
+      spentUsd += money(data.modelUsd);
+      if (data.scored === true) scoredSlots.add(data.slot);
+    }
+  }
+  return { spentUsd, scoredSlots };
+}
+
 /** Reads the records and parts in a folder and gives the round file. Refuses a round that is not whole. */
 export function collectRound({ round, recordsDir }) {
   const plan = planRound(round);

@@ -6,6 +6,7 @@ import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { planRound, readRound } from '../runner/round.mjs';
+import { KEY_ENV, secretFrom } from '../runner/seal.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const IMAGES = { tool: 'fullshift-tool:latest', gate: 'fullshift-gate:latest' };
@@ -53,6 +54,17 @@ if (options.slots !== undefined) {
   if (bad !== undefined) stop(`Slot ${bad} is not a slot of the round ${round.name}, which has slots 0 to ${plan.runs.length - 1}.`);
   if (new Set(slots).size !== slots.length) stop('--slots names a slot twice.');
 }
+
+// a real round is refused before Docker is touched when the secret that seals its files is missing or short
+if (process.env.FULLSHIFT_REALLY === 'run') {
+  try {
+    secretFrom();
+  } catch (e) {
+    stop(e.message, 2);
+  }
+}
+// no run or tool of this process is ever given the secret of the files
+delete process.env[KEY_ENV];
 
 const really = process.env.FULLSHIFT_REALLY === 'run' && Boolean(process.env.ANTHROPIC_API_KEY);
 const key = really ? process.env.ANTHROPIC_API_KEY : undefined;

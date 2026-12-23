@@ -58,6 +58,10 @@ export async function runRound({
   let closed = null;
   const stillToCome = (index) => order.slice(index).reduce((sum, s) => sum + maxOf(s), 0);
   const spent = () => toolUsd + (meter ? meter.spentUsd() : 0);
+  // a machine that runs only a part of the round cannot see what the others spend: it tries a second time
+  // only when the whole round with every run tried twice fits in the limit
+  const partial = order.length < plan.runs.length;
+  const wholeRoundTwiceFits = 2 * plan.maxUsd <= round.limitUsd;
 
   try {
     for (let i = 0; i < order.length; i++) {
@@ -94,6 +98,7 @@ export async function runRound({
         label: { round: round.name, slot, standIn, ...(toolLabel ? { tool: toolLabel(run.tool) } : {}) },
         // a second try costs as much as a run: it starts only when it fits as well
         mayRetry: (first) =>
+          (!partial || wholeRoundTwiceFits) &&
           spent() + (first?.modelUsd ?? 0) + maxOf(slot) + stillToCome(i + 1) <= round.limitUsd,
       });
       for (const r of result.records) toolUsd += r.modelUsd ?? 0;

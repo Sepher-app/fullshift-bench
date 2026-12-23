@@ -1,5 +1,7 @@
 # A round: started by hand, from main only, on GitHub's own machines. One machine for each run.
 # Values a person types reach the shell only through env:. Nothing is published.
+# Artifacts of a public repository can be downloaded by anyone: in a real round everything uploaded is
+# first put in one file encrypted with the secret FULLSHIFT_RECORDS_KEY of the environment round.
 name: Round
 on:
   workflow_dispatch:
@@ -12,13 +14,25 @@ on:
         description: Type run to make a real round with the key. Anything else is a stand-in round.
         type: string
         default: ''
+      slots:
+        description: Only these slots, a list such as 3,7 (empty means all). To run missing slots again.
+        type: string
+        default: ''
+      before:
+        description: The id of an earlier run of this workflow, whose records are taken and counted (empty means none)
+        type: string
+        default: ''
 permissions:
   contents: read
 jobs:
   plan:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: round
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     outputs:
       slots: ${{ steps.plan.outputs.slots }}
     steps:
@@ -28,15 +42,48 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - id: plan
+      - name: Check the form of the input
         env:
           ROUND: ${{ inputs.round }}
+          SLOTS: ${{ inputs.slots }}
+          BEFORE: ${{ inputs.before }}
         run: |
           case "$ROUND" in
             ''|*[!a-z0-9-]*) echo "The round name must be lower case letters, digits and dashes."; exit 1 ;;
           esac
-          json=$(node bin/fullshift.mjs plan "rounds/$ROUND.json" --json)
-          echo "$json"
+          case "$SLOTS" in
+            *[!0-9,]*) echo "The slots must be numbers with commas, such as 3,7."; exit 1 ;;
+          esac
+          case "$BEFORE" in
+            *[!0-9]*) echo "before must be the number of an earlier run."; exit 1 ;;
+          esac
+      - name: Take the records of the earlier run
+        if: inputs.before != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: all-records
+          run-id: ${{ inputs.before }}
+          github-token: ${{ github.token }}
+          path: earlier-in
+      - id: plan
+        env:
+          ROUND: ${{ inputs.round }}
+          SLOTS: ${{ inputs.slots }}
+          BEFORE: ${{ inputs.before }}
+          FULLSHIFT_REALLY: ${{ inputs.really }}
+          FULLSHIFT_RECORDS_KEY: ${{ inputs.really == 'run' && secrets.FULLSHIFT_RECORDS_KEY || '' }}
+        run: |
+          set -- plan "rounds/$ROUND.json" --json
+          if [ -n "$SLOTS" ]; then set -- "$@" --slots "$SLOTS"; fi
+          if [ -n "$BEFORE" ]; then
+            if [ "$FULLSHIFT_REALLY" = run ]; then
+              node bin/fullshift.mjs open earlier-in/records.bin earlier
+            else
+              cp -r earlier-in earlier
+            fi
+            set -- "$@" --before earlier
+          fi
+          json=$(node bin/fullshift.mjs "$@")
           slots=$(node -e 'console.log(JSON.stringify(JSON.parse(process.argv[1]).slots))' "$json")
           echo "slots=$slots" >> "$GITHUB_OUTPUT"
 
@@ -45,9 +92,10 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: round
-    timeout-minutes: 120
+    timeout-minutes: 360
     strategy:
       fail-fast: false
+      max-parallel: 6
       matrix:
         slot: ${{ fromJSON(needs.plan.outputs.slots) }}
     steps:
@@ -62,19 +110,40 @@ jobs:
           SLOT: ${{ matrix.slot }}
           FULLSHIFT_REALLY: ${{ inputs.really }}
           ANTHROPIC_API_KEY: ${{ inputs.really == 'run' && secrets.ANTHROPIC_API_KEY || '' }}
+          FULLSHIFT_RECORDS_KEY: ${{ inputs.really == 'run' && secrets.FULLSHIFT_RECORDS_KEY || '' }}
         run: node tools/run-round.mjs "rounds/$ROUND.json" --slots "$SLOT" --out "records/slot-$SLOT"
+      - name: Put the records of a real round in one encrypted file
+        if: always() && inputs.really == 'run'
+        env:
+          SLOT: ${{ matrix.slot }}
+          FULLSHIFT_RECORDS_KEY: ${{ secrets.FULLSHIFT_RECORDS_KEY }}
+        run: |
+          mkdir -p "records/slot-$SLOT"
+          node bin/fullshift.mjs seal "records/slot-$SLOT" "sealed/records.bin"
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && inputs.really == 'run'
+        with:
+          name: records-${{ matrix.slot }}
+          path: sealed
+          overwrite: true
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.really != 'run'
         with:
           name: records-${{ matrix.slot }}
           path: records
+          overwrite: true
           if-no-files-found: warn
 
   collect:
-    needs: run
-    if: github.ref == 'refs/heads/main'
+    needs: [plan, run]
+    if: github.ref == 'refs/heads/main' && !cancelled() && needs.plan.result == 'success'
     runs-on: ubuntu-latest
+    environment: round
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
         with:
@@ -85,11 +154,68 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: records-*
-          path: records
+          path: in
+      - name: Take the records of the earlier run
+        if: inputs.before != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: all-records
+          run-id: ${{ inputs.before }}
+          github-token: ${{ github.token }}
+          path: before-in
+      - name: Put the new and the earlier records together
+        env:
+          FULLSHIFT_REALLY: ${{ inputs.really }}
+          FULLSHIFT_RECORDS_KEY: ${{ inputs.really == 'run' && secrets.FULLSHIFT_RECORDS_KEY || '' }}
+        run: |
+          mkdir -p all
+          n=0
+          for d in in before-in; do
+            [ -d "$d" ] || continue
+            if [ "$FULLSHIFT_REALLY" = run ]; then
+              for f in $(find "$d" -name '*.bin' | sort); do
+                n=$((n+1))
+                node bin/fullshift.mjs open "$f" "all/part-$n"
+              done
+            else
+              n=$((n+1))
+              cp -r "$d" "all/part-$n"
+            fi
+          done
+      - name: Keep every record so far, encrypted in a real round, so a later run can use it
+        if: inputs.really == 'run'
+        env:
+          FULLSHIFT_RECORDS_KEY: ${{ secrets.FULLSHIFT_RECORDS_KEY }}
+        run: node bin/fullshift.mjs seal all sealed-all/records.bin
+      - uses: actions/upload-artifact@v4
+        if: inputs.really == 'run'
+        with:
+          name: all-records
+          path: sealed-all
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        if: inputs.really != 'run'
+        with:
+          name: all-records
+          path: all
+          overwrite: true
       - env:
           ROUND: ${{ inputs.round }}
-        run: node bin/fullshift.mjs collect "rounds/$ROUND.json" records --out out/round.json
+        run: node bin/fullshift.mjs collect "rounds/$ROUND.json" all --out out/round.json
+      - name: Encrypt the round file of a real round
+        if: inputs.really == 'run'
+        env:
+          FULLSHIFT_RECORDS_KEY: ${{ secrets.FULLSHIFT_RECORDS_KEY }}
+        run: node bin/fullshift.mjs seal out sealed-out/round.bin
       - uses: actions/upload-artifact@v4
+        if: inputs.really == 'run'
+        with:
+          name: round-file
+          path: sealed-out
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        if: inputs.really != 'run'
         with:
           name: round-file
           path: out/round.json
+          overwrite: true
