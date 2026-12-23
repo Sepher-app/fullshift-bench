@@ -265,6 +265,20 @@ test('the worktree named like the task id is taken and the helpers of the agent 
   }
 });
 
+test('a worktree that cannot be removed crashes with what git said on both outputs', async () => {
+  const { bringWorktree } = await loadDriver();
+  const t = makeJob(['helper']);
+  try {
+    const failing = async (program, args, opts) => {
+      if (args[0] === 'worktree' && args[1] === 'remove') return { code: 1, stdout: 'SAID-OUT', stderr: 'SAID-ERR' };
+      return gitRun(program, args, opts);
+    };
+    await assert.rejects(bringWorktree(failing, t.job, { taskId: 'job-1' }), /git worktree remove failed: SAID-OUTSAID-ERR/);
+  } finally {
+    t.done();
+  }
+});
+
 test('a job folder given through a link is not taken for a worktree of the tool', async () => {
   const { bringWorktree } = await loadDriver();
   const t = makeJob();
