@@ -86,6 +86,13 @@ test('a waiting extension dialog is answered in its own form and counted; a fire
   }
 });
 
+test('a select dialog with nothing to choose is cancelled, not answered with a value', async () => {
+  const { r, dir } = await run('ui:selectnone');
+  assert.equal(r.ended, 'finished');
+  assert.equal(r.answered, 1);
+  assert.equal(read(dir, 'ui-selectnone.json').cancelled, true);
+});
+
 test('a model maker error that Pi gives up on is crashed, not left hanging', async () => {
   const { r } = await run('modelerror');
   assert.equal(r.ended, 'crashed');
