@@ -24,6 +24,7 @@ You can run one job yourself. **The command is not published yet**, so for now y
 - Your key or plan token is kept in memory only. It is never written to a file.
 - The result is your own run, not verified, one job only.
 - To try it, pick the example job `jobs/example-twice`.
+- **The tool's box is a little more open than Docker's own.** Some tools build walls of their own around their workers with bubblewrap, so the tool's container gets Docker's own seccomp profile with seven system calls added (`docker/tool-seccomp.json`, explained in `docker/tool-seccomp.md`). AppArmor is switched off for it, and so is the hiding of the kernel's files under `/proc` and `/sys`. The box allows this to every tool alike. Nothing else is loosened: the tool still runs as the user `fullshift`, never as root, with no new powers gained, the inner network only, and only the job's folder. The grader and the gate keep Docker's defaults.
 
 **How it is built.** The start (the rules, the scoring, the page) was made by hand with Claude Code. The goals in `goals/GOALS.md` are given to Sepher; each one's time, cost and failures are written in `goals/LOG.md`.
 
