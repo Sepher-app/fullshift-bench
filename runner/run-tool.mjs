@@ -12,6 +12,7 @@ function safeWrite(child, text) {
 }
 
 async function readVersion(connector, folder, env, user) {
+  if (!connector.version || typeof connector.version.program !== 'string') return null;
   const { program, args, read } = connector.version;
   let child;
   try {

@@ -256,7 +256,7 @@ export async function runBox({
     const proxy = `http://${gateAddress}:${ready.proxyPort}`;
 
     // the tool's container: only the inner network, only its own folder and the files it needs
-    const runnerMounts = ['tool-box.mjs', 'run-tool.mjs', 'process.mjs'].map((file) => ({
+    const runnerMounts = ['tool-box.mjs', 'run-tool.mjs', 'process.mjs', 'home-files.mjs'].map((file) => ({
       source: join(runnerFolder, file),
       target: `/fullshift/runner/${file}`,
       readOnly: true,
@@ -299,6 +299,22 @@ export async function runBox({
       );
       check();
       if (r.code !== 0) throw new Error(`Setup failed: ${command.join(' ')}: ${(r.stderr || r.stdout).trim().slice(0, 300)}`);
+    }
+
+    // the settings files of the connector: as fullshift, before the clock, with the run's made-up token only
+    if (await hasFiles(connector)) {
+      const r = await docker.execToEnd({
+        name: n.tool,
+        command: ['node', '/fullshift/runner/home-files.mjs', '/fullshift/connector.mjs'],
+        env: {
+          ANTHROPIC_BASE_URL: `http://${gateAddress}:${ready.meterPort}`,
+          ANTHROPIC_API_KEY: ready.token,
+        },
+        workdir: '/work',
+        user: 'fullshift',
+      });
+      check();
+      if (r.code !== 0) throw new Error(`The settings files of the tool could not be written: ${(r.stderr || r.stdout).trim().slice(0, 300)}`);
     }
 
     // the clock: the host measures the minutes from the start to the end of the box program
@@ -417,6 +433,7 @@ const WHY_NOT_FINISHED = {
   'money stop': 'The tool met the money stop before it was done.',
   'too many questions': 'The tool asked more questions than a run allows.',
   crashed: 'The tool stopped with an error before it was done.',
+  'not found': 'The tool was not found in its image. This is not the tool\'s failure, so the run is not scored.',
   aborted: 'The run was stopped by a person.',
 };
 
@@ -426,6 +443,15 @@ function tokensOf(meter) {
     for (const k of KINDS) total[k] += m.usage?.[k] ?? 0;
   }
   return total;
+}
+
+async function hasFiles(connector) {
+  try {
+    const mod = await import(pathToFileURL(resolve(connector)).href);
+    return typeof (mod.default ?? mod).files === 'function';
+  } catch {
+    return false;
+  }
 }
 
 async function connectorName(connector) {
@@ -451,7 +477,7 @@ async function gradedRun(options, secondTry) {
   let needsPerson = false;
   if (box.ended === 'finished' && box.toolFolder && !signal?.aborted) {
     const graded = await gradeInContainer({
-      runId: box.runId, jobFolder, toolFolder: box.toolFolder, workDir, docker, images, signal, limitMs: gradeLimitMs, machine: box.machine,
+      runId: box.runId, jobFolder, toolFolder: box.toolFolder, workDir, docker, images: { ...images, tool: images.base ?? images.tool }, signal, limitMs: gradeLimitMs, machine: box.machine,
     });
     const first = graded.points
       ? graded.points.map(({ point, name, passed, reason }) => ({ point, name, passed, reason, runs: [] }))
@@ -477,6 +503,7 @@ async function gradedRun(options, secondTry) {
   const failures = Object.values(meter?.makerFailures ?? {}).reduce((a, b) => a + b, 0);
   const broken = !finished && failures > 0 && box.ended !== 'aborted';
   const machine = box.machine;
+  const missing = box.ended === 'not found';
   const record = {
     tool: await connectorName(connector),
     job: spec.id,
@@ -496,9 +523,9 @@ async function gradedRun(options, secondTry) {
     hosts: box.gate.hosts ?? [],
     machine,
     runId: box.runId,
-    scored: secondTry || !broken,
+    scored: missing ? false : secondTry || !broken,
     needsPerson,
-    ...(broken && !secondTry ? { brokenBy: 'model maker' } : {}),
+    ...(missing ? { brokenBy: 'missing tool' } : broken && !secondTry ? { brokenBy: 'model maker' } : {}),
   };
 
   mkdirSync(outDir, { recursive: true });
@@ -513,7 +540,7 @@ export async function runOnce(options) {
   const records = [];
   let last = await gradedRun(options, false);
   records.push(last.record);
-  if (last.record.brokenBy && !options.signal?.aborted) {
+  if (last.record.brokenBy === 'model maker' && !options.signal?.aborted) {
     last = await gradedRun(options, true);
     records.push(last.record);
   }
