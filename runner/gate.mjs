@@ -158,15 +158,7 @@ async function main() {
     listenHost: env.FULLSHIFT_LISTEN || '0.0.0.0',
   });
   const say = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
-  say({ event: 'ready', meterPort: gate.meterPort, proxyPort: gate.proxyPort, token: gate.token });
-  const watch = key && Number.isFinite(moneyStopUsd)
-    ? setInterval(() => {
-        if (gate.spentUsd() >= moneyStopUsd) {
-          clearInterval(watch);
-          say({ event: 'money stop' });
-        }
-      }, 200)
-    : null;
+  let watch = null;
   let ending = null;
   const end = () => {
     ending ??= (async () => {
@@ -185,6 +177,15 @@ async function main() {
   };
   process.on('SIGTERM', end);
   process.on('SIGINT', end);
+  say({ event: 'ready', meterPort: gate.meterPort, proxyPort: gate.proxyPort, token: gate.token });
+  if (key && Number.isFinite(moneyStopUsd)) {
+    watch = setInterval(() => {
+      if (gate.spentUsd() >= moneyStopUsd) {
+        clearInterval(watch);
+        say({ event: 'money stop' });
+      }
+    }, 200);
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

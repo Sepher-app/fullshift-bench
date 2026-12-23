@@ -222,3 +222,11 @@ test('the gate program prints its ready line and writes its record at SIGTERM', 
   assert.ok(!text.includes(KEY));
   assert.ok(Array.isArray(JSON.parse(text).hosts));
 });
+
+test('the gate program sets its signal handlers before it says it is ready', () => {
+  const source = readFileSync(resolve('runner', 'gate.mjs'), 'utf8');
+  const handler = source.indexOf("process.on('SIGTERM'");
+  const ready = source.indexOf("event: 'ready'");
+  assert.ok(handler > 0 && ready > 0, 'both lines are in the source');
+  assert.ok(handler < ready, 'the SIGTERM handler comes before the ready line');
+});
