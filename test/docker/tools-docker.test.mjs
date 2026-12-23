@@ -23,6 +23,8 @@ const tools = [
   { name: 'Cline', file: join(root, 'runner', 'connectors', 'cline.mjs'), pinned: /^cline@(\d[^@]*)$/, mustFinish: true },
   // T3 Code starts the installed Claude Code; the pretend model's Bash call makes a file that must reach the job folder.
   { name: 'T3 Code', file: join(root, 'runner', 'connectors', 't3-code.mjs'), pinned: /^@anthropic-ai\/claude-code@(\d[^@]*)$/, mustFinish: true, version: '0.1.17', madeFile: true },
+  // Agent Orchestrator works in a git worktree of its own; its work must reach the job folder.
+  { name: 'Agent Orchestrator', file: join(root, 'runner', 'connectors', 'agent-orchestrator.mjs'), pinned: /^@anthropic-ai\/claude-code@(\d[^@]*)$/, mustFinish: true, version: '0.16.2', madeFile: true },
 ];
 
 // the real tools ask for a streamed answer, so the stand-in maker must give one
