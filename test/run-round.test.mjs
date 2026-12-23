@@ -121,7 +121,8 @@ test('the reviewer money is in the round part and in no tool run', { timeout: 24
   const part = parts[0];
   assert.ok(part.reviewerUsd > 0, 'reviewer dollars missing');
   assert.ok(part.reviewerTokens > 0, 'reviewer tokens missing');
-  assert.ok(records[0].modelUsd > 0);
+  // the `finish` stand-in tool asks the model for nothing, so every dollar here is the reviewer's
+  assert.equal(records[0].modelUsd, 0);
   assert.ok(Math.abs(part.spentUsd - (records[0].modelUsd + part.reviewerUsd)) < 1e-9);
   assert.ok(records[0].modelUsd < part.spentUsd);
 });
