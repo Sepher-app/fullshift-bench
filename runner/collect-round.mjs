@@ -4,6 +4,9 @@ import { join } from 'node:path';
 import { planRound } from './round.mjs';
 import { scoreRound } from '../site/score.js';
 
+/** How many different jobs make a whole round. The only place this number lives. */
+export const JOBS_NEEDED = 40;
+
 const PAGE_FIELDS = ['tool', 'job', 'kind', 'size', 'n', 'finished', 'why', 'modelUsd', 'minutes', 'asks'];
 
 function jsonFiles(dir) {
@@ -102,7 +105,20 @@ export function collectRound({ round, recordsDir, really }) {
   }
 
   const scored = plan.runs.map((run) => scoredBySlot.get(run.slot));
-  const runs = scored.map((r) => Object.fromEntries(PAGE_FIELDS.map((k) => [k, r[k] ?? null])));
+  const versionOf = new Map();
+  for (const r of scored) {
+    const version = r.version ?? null;
+    if (!versionOf.has(r.tool)) versionOf.set(r.tool, version);
+    else if (versionOf.get(r.tool) !== version) {
+      throw new Error(`The tool ${r.tool} has two versions in round ${round.name}: ${versionOf.get(r.tool)} and ${version}.`);
+    }
+  }
+  const paidByOf = (r) => (r.paidBy === 'plan' ? 'plan' : 'key');
+  const runs = scored.map((r) => ({
+    ...Object.fromEntries(PAGE_FIELDS.map((k) => [k, r[k] ?? null])),
+    version: r.version ?? null,
+    paidBy: paidByOf(r),
+  }));
   try {
     scoreRound(runs);
   } catch (e) {
@@ -111,11 +127,21 @@ export function collectRound({ round, recordsDir, really }) {
 
   const reviewerUsd = parts.reduce((sum, p) => sum + money(p.reviewerUsd), 0);
   const toolUsd = [...scored, ...unscored].reduce((sum, r) => sum + money(r.modelUsd), 0);
+  const all = [...scored, ...unscored];
+  const spentPlanUsd = all.filter((r) => paidByOf(r) === 'plan').reduce((sum, r) => sum + money(r.modelUsd), 0);
+  const spentKeyUsd = all.filter((r) => paidByOf(r) === 'key').reduce((sum, r) => sum + money(r.modelUsd), 0) + reviewerUsd;
+  const jobsIn = new Set(runs.map((r) => r.job)).size;
   const ends = scored.map((r) => r.end).filter((e) => typeof e === 'string').sort();
   return {
     example: ![...scored, ...unscored].every((r) => r.standIn === false),
     name: round.name,
     model: round.model,
+    reviewModel: round.reviewModel,
+    jobsIn,
+    jobsNeeded: JOBS_NEEDED,
+    early: jobsIn < JOBS_NEEDED,
+    spentKeyUsd,
+    spentPlanUsd,
     date: ends.length ? ends[ends.length - 1] : null,
     baseline: round.baseline,
     moneyStopUsd: round.moneyStopUsd,
