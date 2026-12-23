@@ -19,6 +19,10 @@ process.stdin.on('end', async () => {
   if (mode === 'ask') {
     say({ session: 'sess-1' });
     say({ question: 'Shall I go on?' });
+  } else if (mode === 'ask-exit1') {
+    say({ session: 'sess-1' });
+    say({ question: 'Shall I go on?' });
+    process.exitCode = 1;
   } else if (mode === 'ask-sleep') {
     say({ session: 'sess-1' });
     say({ question: 'Shall I go on?' });

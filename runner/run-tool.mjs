@@ -58,7 +58,7 @@ export async function runTool({ connector, folder, request, limitMs, env, user }
   let restartFor = null;
   let pendingRestart = null;
   let toolEnv = {};
-  let closeInput = false;
+  let closeInput; // set from the connector's start before any program runs
 
   let markStopped;
   const stopped = new Promise((r) => (markStopped = r));
@@ -166,6 +166,7 @@ export async function runTool({ connector, folder, request, limitMs, env, user }
       await runOne(next.program, next.args, next.input);
       const again = pendingRestart;
       next = again && !ending && !notFound && !crashed && exitCode === 0 ? again : null;
+      // (a question while the first program is still running, then exit 1: no second start)
     }
   } catch (e) {
     crashed = true;
