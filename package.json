@@ -1,11 +1,22 @@
 {
-  "name": "fullshift-bench",
-  "version": "0.0.0",
+  "name": "@seferindustries/fullshift",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "license": "MIT",
   "engines": { "node": ">=22" },
   "bin": { "fullshift": "bin/fullshift.mjs" },
+  "files": [
+    "bin",
+    "runner",
+    "docker",
+    "site",
+    "!site/data/round.json",
+    "jobs",
+    "README.md",
+    "LICENSE",
+    "RULES.md"
+  ],
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "test:docker": "node --test test/docker/*.test.mjs",
