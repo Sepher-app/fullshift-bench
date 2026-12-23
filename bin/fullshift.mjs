@@ -144,7 +144,11 @@ function planCommand(argv) {
       return bad(e.message);
     }
   }
-  const maxUsd = earlierUsd + slots.reduce((sum, s) => sum + runMaxUsd(round, round.jobs.find((j) => j.id === plan.runs[s].job)), 0);
+  const jobOfSlot = (s) => round.jobs.find((j) => j.id === plan.runs[s].job);
+  const maxUsd = earlierUsd + slots.reduce((sum, s) => sum + runMaxUsd(round, jobOfSlot(s), plan.runs[s].tool), 0);
+  const planSlots = slots.filter((s) => round.pay?.[plan.runs[s].tool] === 'plan');
+  const planRuns = planSlots.length;
+  const planMaxUsd = planSlots.reduce((sum, s) => sum + stopOf(round, jobOfSlot(s).size), 0);
   const fits = maxUsd <= plan.limitUsd;
   const usedSizes = ['S', 'M', 'L'].filter((s) => round.jobs.some((j) => j.size === s));
   const stops = Object.fromEntries(usedSizes.map((s) => [s, stopOf(round, s)]));
@@ -155,6 +159,8 @@ function planCommand(argv) {
       runs: slots.length,
       earlierUsd,
       maxUsd,
+      planRuns,
+      planMaxUsd,
       limitUsd: plan.limitUsd,
       fits,
       slots,
@@ -162,7 +168,8 @@ function planCommand(argv) {
   } else {
     process.stdout.write(`Money stop per run: ${usedSizes.map((s) => `${s} ${dollars(stops[s])}`).join(', ')}\n`);
     if (earlierUsd) process.stdout.write(`Already spent by the earlier run: ${dollars(earlierUsd)}\n`);
-    process.stdout.write(`Round ${round.name}: ${slots.length} runs, at most ${dollars(maxUsd)}, limit ${dollars(plan.limitUsd)}: ${fits ? 'it fits.' : 'it does not fit.'}\n`);
+    process.stdout.write(`Round ${round.name}: ${slots.length} runs. Paid by the key: at most ${dollars(maxUsd)}, limit ${dollars(plan.limitUsd)}: ${fits ? 'it fits.' : 'it does not fit.'}\n`);
+    if (planRuns) process.stdout.write(`On a Claude plan: ${planRuns} runs, up to ${dollars(planMaxUsd)} at list price, not counted against the limit.\n`);
   }
   if (!fits) {
     process.stderr.write(`The round can cost up to ${dollars(maxUsd)}, more than its limit of ${dollars(plan.limitUsd)}. Nothing was started.\n`);
