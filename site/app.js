@@ -1,4 +1,5 @@
 import { costOf, RATES, scoreRound } from './score.js'
+import { earlyNote, planTools } from './early.js'
 
 const $ = (id) => document.getElementById(id)
 const el = (tag, props = {}, ...kids) => {
@@ -111,7 +112,7 @@ function drawTable(round, rows) {
     }
     return el('tr', { className: row.tool === picked ? 'picked' : '' },
       el('td', { title: shared(row) ? 'Shared place' : '' }, `${shared(row) ? '=' : ''}${row.place}`),
-      el('td', { className: 'l' }, row.tool),
+      el('td', { className: 'l' }, row.tool, ...(planTools(round).has(row.tool) ? [el('span', { className: 'low' }, ' plan')] : [])),
       el('td', { className: 'main' }, percent(row.score)),
       el('td', { className: 'main' }, row.costPerPoint === null ? 'none' : usd(row.costPerPoint)),
       el('td', { className: 'main' }, String(row.handSteps)),
@@ -156,6 +157,9 @@ load('data/roadmap.json').then(drawRoadmap, () => ($('road').textContent = 'The 
 load('data/round.json').then((round) => {
   for (const node of document.querySelectorAll('[data-example]')) node.hidden = !round.example
   $('round-name').textContent = round.name.toLowerCase()
+  const note = earlyNote(round)
+  $('early').hidden = note === null
+  $('early').textContent = note ?? ''
   const tools = [...new Set(round.runs.map((r) => r.tool))]
   for (const id of ['a', 'b']) $(id).append(...tools.map((t) => el('option', {}, t)))
   $('b').value = tools[1]
