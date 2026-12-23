@@ -50,6 +50,15 @@ test('a round whose most cost is over its limit exits 1 and says so', () => {
   assert.equal(JSON.parse(result.stdout.trim().split('\n')[0]).fits, false);
 });
 
+test('the most a run can cost is its size money stop plus the most one review costs', async () => {
+  const { readRound, runMaxUsd, reviewerMaxUsd, MONEY_STOP_USD } = await import('../runner/round.mjs');
+  const round = readRound(roundFile('maxrun', {}));
+  const job = round.jobs[0];
+  const review = reviewerMaxUsd(round, job);
+  assert.ok(review > 0);
+  assert.ok(Math.abs(runMaxUsd(round, job) - (MONEY_STOP_USD[job.size] + review)) < 1e-9);
+});
+
 test('runs of one tool are never back to back when there are two tools or more', async () => {
   const { readRound, planRound } = await import('../runner/round.mjs');
   for (const [tools, tries] of [[['a', 'b'], 3], [['a', 'b', 'c'], 2], [['a'], 3]]) {
