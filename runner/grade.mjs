@@ -1,4 +1,4 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { ignoredBy } from './ignore-rules.mjs';
 import { isTrace } from './tool-traces.mjs';
 import { tmpdir } from 'node:os';
@@ -53,7 +53,7 @@ async function runSetup(setup, options) {
 }
 
 /** One run in its own fresh copy of the tool's folder; the copy is removed after. */
-export async function runInCopy({ folder, prepare, command, env, limitMs, workDir, start, setup = [] }) {
+export async function runInCopy({ folder, prepare, command, env, limitMs, workDir, start, setup = [], user }) {
   mkdirSync(workDir, { recursive: true });
   const copy = mkdtempSync(join(workDir, 'grade-'));
   try {
@@ -61,13 +61,39 @@ export async function runInCopy({ folder, prepare, command, env, limitMs, workDi
     const links = copyWithoutOutwardLinks(folder, copy);
     if (start) dropIgnored(copy, start);
     const notes = { ...(prepare ? prepare(copy) : {}), links };
-    const failed = await runSetup(setup, { cwd: copy, env, limitMs });
+    if (user) openCopy(copy);
+    const failed = await runSetup(setup, { cwd: copy, env, limitMs, user });
     if (failed) return { run: failed, notes };
-    const run = await runTests(command, { cwd: copy, env, limitMs });
+    const run = await runTests(command, { cwd: copy, env, limitMs, user });
     return { run, notes };
   } finally {
-    rmSync(copy, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    try {
+      rmSync(copy, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch (error) {
+      // a user's own files in a folder the grader may not change stay until the container is removed
+      if (!user) throw error;
+    }
   }
+}
+
+/**
+ * So the other user can write in its own copy (and in nothing else): the grader cannot give
+ * files away, so it opens them. A link is never followed and never changed.
+ */
+function openCopy(folder) {
+  if (process.platform === 'win32') return;
+  const walk = (dir) => {
+    const kind = lstatSync(dir);
+    chmodSync(dir, kind.mode | 0o777);
+    for (const name of readdirSync(dir)) {
+      const full = join(dir, name);
+      const entry = lstatSync(full);
+      if (entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) walk(full);
+      else chmodSync(full, entry.mode | 0o666);
+    }
+  };
+  walk(folder);
 }
 
 /** Runs once, and once more in a fresh copy when it did not pass. The second counts. */
@@ -120,9 +146,9 @@ function cleanTraces(copy, startFolder) {
 }
 
 /** Points 1 to 3 of the grader for a tool's folder. */
-export async function gradeTests({ job, folder, env, testLimitMs = 600000, workDir = tmpdir() }) {
+export async function gradeTests({ job, folder, env, testLimitMs = 600000, workDir = tmpdir(), user }) {
   const spec = typeof job === 'string' ? readJob(job) : job;
-  const common = { folder, env, limitMs: testLimitMs, workDir, start: spec.start, setup: spec.setup ?? [] };
+  const common = { folder, env, limitMs: testLimitMs, workDir, start: spec.start, setup: spec.setup ?? [], user };
   // Words for a point's run: a failed set-up is never called a test failure.
   const said = (name, run) => (run.ended === 'set-up failed'
     ? `The set-up failed (${run.command.join(' ')}), so the ${name} were not run`

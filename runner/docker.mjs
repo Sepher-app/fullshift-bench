@@ -158,12 +158,16 @@ export function followLogs({ name, onLine, dockerEnv }) {
   };
   child.stdout.on('data', feed);
   child.stderr.on('data', feed);
-  child.on('error', () => {});
-  child.on('close', () => {
-    if (buffer) onLine(buffer);
-    buffer = '';
+  const closed = new Promise((resolve) => {
+    child.on('error', resolve);
+    child.on('close', () => {
+      if (buffer) onLine(buffer);
+      buffer = '';
+      resolve();
+    });
   });
   return {
+    closed,
     stop() {
       return endTree(child);
     },
