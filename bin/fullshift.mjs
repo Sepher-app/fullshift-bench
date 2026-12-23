@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // fullshift run <job folder> --connector <name or file> [--money <usd>] [--model <id>] [--out <folder>]
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +20,7 @@ const USAGE = `How to use it:
   fullshift run <job folder> --connector <name or file> [--money <usd>] [--model <id>] [--out <folder>]
   fullshift plan <round file> [--json] [--slots <list>] [--before <records folder>]
   fullshift collect <round file> <records folder> --out <file>
+  fullshift add <round file> <round file> ... --out <file>
   fullshift seal <folder> <file>
   fullshift open <encrypted file> <target folder>
 
@@ -230,6 +231,34 @@ async function collectCommand(argv) {
   }
 }
 
+// fullshift add <round file> <round file> ... --out <file>: no key, no Docker, writes only --out.
+async function addCommand(argv) {
+  const i = argv.indexOf('--out');
+  const out = i >= 0 ? argv[i + 1] : undefined;
+  const rest = i >= 0 ? [...argv.slice(0, i), ...argv.slice(i + 2)] : argv;
+  if (!out || out.startsWith('--')) usageError('--out needs a file.');
+  if (rest.length < 2 || rest.some((a) => a.startsWith('--'))) usageError('Give two or more round files.');
+  const { addRounds } = await import('../runner/add-rounds.mjs');
+  try {
+    const files = rest.map((f) => {
+      try {
+        return JSON.parse(readFileSync(resolve(f), 'utf8'));
+      } catch {
+        throw new Error(`The file cannot be read as JSON: ${f}`);
+      }
+    });
+    const file = addRounds(files);
+    mkdirSync(dirname(resolve(out)), { recursive: true });
+    writeFileSync(resolve(out), `${JSON.stringify(file, null, 1)}\n`);
+    process.stdout.write(`Round file: ${resolve(out)}${file.example ? ' (an example: not every run is from a real tool)' : ''}\n`);
+    process.exit(0);
+  } catch (e) {
+    process.stderr.write(`${e.message}\n`);
+    process.exit(1);
+  }
+}
+
+if (process.argv[2] === 'add') await addCommand(process.argv.slice(3));
 if (process.argv[2] === 'plan') planCommand(process.argv.slice(3));
 if (process.argv[2] === 'open') sealCommand(process.argv.slice(3), true);
 if (process.argv[2] === 'seal') sealCommand(process.argv.slice(3), false);
