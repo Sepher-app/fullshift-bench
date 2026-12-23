@@ -60,8 +60,8 @@ test('a Claude Code program that exits with an error is crashed', async () => {
 
 test('Claude Code output that is not an assistant message or holds odd content blocks never counts as the question', async () => {
   const c = await loadConnector();
-  const feed = (m) => c.read(JSON.stringify(m));
-  c.start({ request: 'x' });
+  const r = c.start({ request: 'x' });
+  const feed = (m) => r.read(JSON.stringify(m));
   // a user message with text content is not the assistant's text
   assert.equal(feed({ type: 'user', message: { content: [{ type: 'text', text: 'Why?' }] } }), null);
   assert.deepEqual(feed({ type: 'result' }), { finished: true });
