@@ -15,6 +15,7 @@ Cost is an estimate: tokens at list price, paid by a Claude plan. A failed try i
 | 6. A round | 23 Dec 2026 | 0.5.3 | about 5.5 h | $6.99 | 10 | 5 | 312c7d4 |
 | 7b, second part. Rounds on a Claude plan | 23 Dec 2026 | 0.5.3 | about 25 min | $3.36 | 0 | 0 | 56e15a3 |
 | 7c. Rounds that add up | 23 Dec 2026 | 0.5.3 | about 20 min | $2.82 | 2 | 0 | f61f7e2 |
+| 7, third part. T3 Code and Agent Orchestrator | 23 Dec 2026 | 0.5.3 | about 1 h 20 min | $7.44 | 9 | 5 | 900c5f3 |
 
 ## Notes
 
@@ -56,3 +57,13 @@ Sepher's engine also stopped by itself several times and was started again by th
 **Goal 7c.** The hand steps were one yes to make an existing test stricter and one extra task. Reading the code before it landed found that two matching rounds were always refused: the money stops are three numbers in an object, and the code compared the objects and not the numbers. The tests had used one plain number, so they passed. The new test makes real round files and adds them with the real command.
 
 One test failed once on Windows on GitHub: a stand-in that had finished was recorded as crashed. The likely cause, not proven, is that our code on Windows also ended the number of a program that was already gone, and Windows had given that number to another program. It no longer does that, and the test now says why if it fails again.
+
+**Goal 7, third part.** The hand steps were five extra tasks, three answers about tests and one yes to try a task again. Sepher landed it by itself. Its tests used stand-ins for both tools, and the stand-ins were kinder than the real programs, so almost every fault came from running the real ones on GitHub with a pretend model, or from reading the code beside what they had printed:
+
+- Agent Orchestrator prints its answers over many lines and the code read one line at a time. Every real run would have crashed.
+- A last reply of more than 20,000 characters was cut off, and a finished run would have been recorded as a crash.
+- T3 Code never got ready, and that was our mistake: the goal's text told Sepher to wait for something T3 Code only does once it has a project. The next order worked at first and then failed in 2 of 6 runs, because adding the project and starting the server at the same moment can block each other. With the project first, 10 of 10 runs finished.
+- Programs in the box were sent to the guarded door even for a server of their own on the same machine, and were refused there. They may reach their own machine now, and nothing new outside it.
+- On Windows and on a Mac the same folder can have two names, and the job's own folder was taken for the tool's copy of it. Sepher took a task out because the full tests failed, and it was right.
+
+Agent Orchestrator works in a copy of the project, so its driver brings the work back into the job's folder. It is paid by the key and not by a plan, because it does not start the unchanged Claude Code.
