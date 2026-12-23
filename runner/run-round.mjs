@@ -20,7 +20,9 @@ function sleep(ms, signal) {
 }
 
 const runnerFolder = dirname(fileURLToPath(import.meta.url));
-const DEFAULT_UPSTREAM = 'https://api.anthropic.com';
+const MIN_RESTART_WAIT_MS = 60000;
+const MAX_LIMIT_STARTS = 3;
+const DEFAULT_UPSTREAM ='https://api.anthropic.com';
 
 const defaultConnectorOf = (name) => join(runnerFolder, 'connectors', `${name}.mjs`);
 
@@ -100,6 +102,7 @@ export async function runRound({
       }
       // each run has the image that holds its own tool; the grader has the base image
       const slotImages = imagesFor ? await imagesFor(connectors[run.tool]) : images;
+      let limitStarts = 0;
       for (;;) {
       if (signal?.aborted) break;
       if (spent() + stillToCome(i) > round.limitUsd) {
@@ -144,14 +147,24 @@ export async function runRound({
       if (last?.brokenBy !== 'plan limit') break;
       const opensAt = last.planOpensAt ?? null;
       const opensMs = opensAt ? Date.parse(opensAt) : NaN;
-      const waitMs = opensMs - now();
-      const needMs = Math.max(waitMs, 0) + timeStopOf(job.size, timeLimitMs) + (gradeLimitMs ?? DEFAULT_LIMIT_MS);
+      limitStarts += 1;
+      if (limitStarts >= MAX_LIMIT_STARTS) {
+        planClosed = { opensAt };
+        missing.push({
+          slot,
+          why: `Slot ${slot} was not run: the plan limit ended three starts in a row.`,
+          planOpensAt: opensAt,
+        });
+        break;
+      }
+      const waitMs = Math.max(opensMs - now(), MIN_RESTART_WAIT_MS);
+      const needMs = waitMs + timeStopOf(job.size, timeLimitMs) + (gradeLimitMs ?? DEFAULT_LIMIT_MS);
       if (Number.isNaN(opensMs) || needMs > machineStart + machineMs - now()) {
         planClosed = { opensAt };
         missing.push(missingSlot(slot, opensAt));
         break;
       }
-      if (waitMs > 0) await wait(waitMs, signal);
+      await wait(waitMs, signal);
       }
     }
   } finally {
