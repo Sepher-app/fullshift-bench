@@ -478,8 +478,7 @@ async function gradedRun(options, secondTry) {
   const broken = !finished && failures > 0 && box.ended !== 'aborted';
   const machine = box.machine;
   const record = {
-    tool: await connectorName(connector),
-    job: spec.id,
+    tool: await connectorName(connector),    job: spec.id,
     kind: spec.kind,
     size: spec.size,
     n,
@@ -499,6 +498,7 @@ async function gradedRun(options, secondTry) {
     scored: secondTry || !broken,
     needsPerson,
     ...(broken && !secondTry ? { brokenBy: 'model maker' } : {}),
+    ...(options.label ?? {}),
   };
 
   mkdirSync(outDir, { recursive: true });
@@ -513,7 +513,7 @@ export async function runOnce(options) {
   const records = [];
   let last = await gradedRun(options, false);
   records.push(last.record);
-  if (last.record.brokenBy && !options.signal?.aborted) {
+  if (last.record.brokenBy && !options.signal?.aborted && (!options.mayRetry || (await options.mayRetry(last.record)))) {
     last = await gradedRun(options, true);
     records.push(last.record);
   }
