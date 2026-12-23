@@ -77,6 +77,14 @@ test('the request and the answer come back as JSON lines and the server is gone 
   assert.ok(await gone(s.pid), 'the server child is still running');
 });
 
+test('run gives the program its input, and a run without input still works', { timeout: 60000 }, async () => {
+  const { code, state } = await runDriver('run').done;
+  assert.equal(code, 0);
+  const s = readState(state);
+  assert.equal(s.withInput, 'hello there');
+  assert.equal(s.withoutInput, '');
+});
+
 test('a thrown error prints crashed with why, exits 1 and leaves no server', { timeout: 60000 }, async () => {
   const { code, events, state } = await runDriver('fail').done;
   assert.equal(code, 1);
