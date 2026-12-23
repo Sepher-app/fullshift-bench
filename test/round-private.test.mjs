@@ -97,7 +97,7 @@ test('a secret that is missing or shorter than 20 characters is refused by seal 
 
 test('a real round without the secret, or with a short one, is refused by plan and by the machine before anything starts', () => {
   for (const secret of [undefined, 'x'.repeat(19)]) {
-    const env = { FULLSHIFT_REALLY: 'run', ANTHROPIC_API_KEY: API_KEY, ...(secret ? { FULLSHIFT_RECORDS_KEY: secret } : {}) };
+    const env = { FULLSHIFT_REALLY: 'run', FULLSHIFT_HAS_KEY: 'yes', ANTHROPIC_API_KEY: API_KEY,...(secret ? { FULLSHIFT_RECORDS_KEY: secret } : {}) };
     const plan = cli(['plan', join(root, 'rounds', 'stand-in.json'), '--json'], env);
     assert.equal(plan.status, 1);
     assert.match(plan.stderr, /FULLSHIFT_RECORDS_KEY/);

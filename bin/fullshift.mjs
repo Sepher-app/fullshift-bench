@@ -105,6 +105,11 @@ function planCommand(argv) {
   }
   // a real round is refused before anything starts when the secret for its files is missing or short
   if (process.env.FULLSHIFT_REALLY === 'run') {
+    // the plan job never sees the key: it is told yes or no in FULLSHIFT_HAS_KEY
+    if (process.env.FULLSHIFT_HAS_KEY !== 'yes') {
+      process.stderr.write('A real round needs the secret ANTHROPIC_API_KEY, and it is missing (FULLSHIFT_HAS_KEY is not yes). Nothing was started.\n');
+      process.exit(1);
+    }
     try {
       secretFrom();
     } catch (e) {
@@ -192,7 +197,11 @@ async function collectCommand(argv) {
   }
   const { collectRound } = await import('../runner/collect-round.mjs');
   try {
-    const file = collectRound({ round, recordsDir: resolve(rest[1]) });
+    const file = collectRound({
+      round,
+      recordsDir: resolve(rest[1]),
+      really: process.env.FULLSHIFT_REALLY === undefined ? undefined : process.env.FULLSHIFT_REALLY === 'run',
+    });
     mkdirSync(dirname(resolve(out)), { recursive: true });
     writeFileSync(resolve(out), `${JSON.stringify(file, null, 1)}\n`);
     process.stdout.write(`Round file: ${resolve(out)}${file.example ? ' (an example: not every run is from a real tool)' : ''}\n`);
