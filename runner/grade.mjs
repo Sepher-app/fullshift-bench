@@ -289,6 +289,18 @@ export async function reviewPoint({ spec, folder, reviewer, points }) {
       },
     };
   }
+  if (reviewer === undefined || reviewer === null) {
+    return {
+      needsPerson: true,
+      point: {
+        point: 4,
+        name: NAMES[4],
+        passed: false,
+        reason: 'Nobody reviewed the change: the reviewer is paid by an API key and there was none. A person must look; the run is not counted as finished.',
+        runs: [],
+      },
+    };
+  }
   let answer;
   try {
     answer = await reviewer({ request: scrubText(spec.request), change: makeChange(spec.start, folder) });
