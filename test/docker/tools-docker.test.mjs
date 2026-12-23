@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startProgram } from '../../runner/process.mjs';
@@ -13,8 +14,10 @@ const SKIP_LINE = 'Docker tests skipped: no Docker on this computer.';
 const KEY = 'sk-ant-realkey-' + 'z'.repeat(30);
 const MODEL = 'claude-opus-5-6';
 const tools = [
-  { name: 'Pi', file: join(root, 'runner', 'connectors', 'pi.mjs'), pinned: /^@earendil-works\/pi-coding-agent@(\d[^@]*)$/ },
-  { name: 'Claude Code', file: join(root, 'runner', 'connectors', 'claude-code.mjs'), pinned: /^@anthropic-ai\/claude-code@(\d[^@]*)$/ },
+  // Pi ends its turn on a plain streamed text, so it must finish.
+  { name: 'Pi', file: join(root, 'runner', 'connectors', 'pi.mjs'), pinned: /^@earendil-works\/pi-coding-agent@(\d[^@]*)$/, mustFinish: true },
+  // Claude Code ends when the model answers with end_turn, so it must finish.
+  { name: 'Claude Code', file: join(root, 'runner', 'connectors', 'claude-code.mjs'), pinned: /^@anthropic-ai\/claude-code@(\d[^@]*)$/, mustFinish: true },
   // OpenCode ends its turn on a plain streamed text, so it must finish.
   { name: 'OpenCode', file: join(root, 'runner', 'connectors', 'opencode.mjs'), pinned: /^@opencode\/cli@(\d[^@]*)$/, mustFinish: true },
   // Cline ends on its tool submit_and_exit; the pretend model calls it on the first request.
@@ -85,6 +88,32 @@ if (!available) {
     };
   }
 
+  // like dockerWithMaker, with the pretend model that notes the headers it receives into seenDir
+  function dockerWithPlanMaker(images, seenDir) {
+    return {
+      ...realDocker,
+      async startContainer(options) {
+        if (options.name === realDocker.names(options.runId).gate) {
+          const name = `fullshift-${options.runId}-maker`;
+          await realDocker.startContainer({
+            runId: options.runId,
+            name,
+            image: images.base,
+            networks: [realDocker.names(options.runId).outer],
+            mounts: [
+              { source: join(root, 'test', 'docker'), target: '/maker', readOnly: true },
+              { source: seenDir, target: '/seen', readOnly: false },
+            ],
+            command: ['node', '/maker/plan-maker-main.mjs'],
+          });
+          const address = await realDocker.addressOf({ name, network: realDocker.names(options.runId).outer });
+          options = { ...options, env: { ...options.env, FULLSHIFT_UPSTREAM: `http://${address}:8080` } };
+        }
+        return realDocker.startContainer(options);
+      },
+    };
+  }
+
   let counter = 0;
   function scratch() {
     const dir = resolve(root, 'test', '.work', `tools-${process.pid}-${counter++}`);
@@ -131,6 +160,40 @@ if (!available) {
       assert.deepEqual(await leftOf(done.runId), [], `something of run ${done.runId} is left`);
     });
   }
+
+  test('the real Claude Code on a made-up plan token finishes through the gate, and the model maker gets the token in Authorization and no x-api-key', { timeout: 1500000 }, async () => {
+    const file = join(root, 'runner', 'connectors', 'claude-code.mjs');
+    const planToken = 'sk-ant-oat01-' + 'p'.repeat(30);
+    const images = await imagesForRun(file, { docker: realDocker, root });
+    const dir = scratch();
+    const seenDir = join(dir, 'seen');
+    mkdirSync(seenDir, { recursive: true });
+    chmodSync(seenDir, 0o777);
+    const folder = join(dir, 'a-job');
+    cpSync(join(root, 'test', 'sample-job'), folder, { recursive: true });
+    const done = await runOnce({
+      job: folder, connector: file, key: KEY, pay: 'plan', planToken, model: MODEL, outDir: join(dir, 'out'), workDir: join(dir, 'work'),
+      docker: dockerWithPlanMaker(images, seenDir), images, timeLimitMs: 300000,
+      reviewer: async () => ({ verdict: 'merge', reason: 'Looks right.' }),
+    });
+
+    assert.equal(done.record.ended, 'finished', `Claude Code did not finish on the plan: ${done.record.why}`);
+    assert.equal(done.record.paidBy, 'plan');
+    const seenFile = join(seenDir, 'requests.jsonl');
+    assert.ok(existsSync(seenFile), 'the pretend model saw no request');
+    const seen = readFileSync(seenFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.url.startsWith('/v1/messages'));
+    assert.ok(seen.length >= 1, 'the pretend model saw no /v1/messages request');
+    for (const r of seen) {
+      assert.equal(r.authorization, `Bearer ${planToken}`, 'the model maker did not get the real plan token in Authorization');
+      assert.equal(r.xApiKey, null, 'the model maker got an x-api-key');
+    }
+    assert.ok(!JSON.stringify(done.record).includes(planToken), 'the plan token is in the record');
+    for (const name of readdirSync(join(dir, 'out'), { recursive: true })) {
+      const p = join(dir, 'out', name);
+      if (statSync(p).isFile()) assert.ok(!readFileSync(p, 'utf8').includes(planToken), `the plan token is in out file ${name}`);
+    }
+    assert.deepEqual(await leftOf(done.runId), [], `something of run ${done.runId} is left`);
+  });
 }
 
 function pathToUrl(file) {
