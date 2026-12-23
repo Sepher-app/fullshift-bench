@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import * as docker from '../runner/docker.mjs';
 import { runOnce } from '../runner/run-once.mjs';
 import { makeReviewer } from '../runner/reviewer.mjs';
+import { planRound, readRound } from '../runner/round.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const IMAGES = { tool: 'fullshift-tool:latest', gate: 'fullshift-gate:latest' };
@@ -15,6 +16,7 @@ const REVIEW_MODEL = 'claude-opus-5-5';
 
 const USAGE = `How to use it:
   fullshift run <job folder> --connector <name or file> [--money <usd>] [--model <id>] [--out <folder>]
+  fullshift plan <round file> [--json]
 
   <job folder>   a job made by collect-job
   --connector    a name from runner/connectors (such as claude-code) or the path of a connector file
@@ -68,6 +70,41 @@ function fail(message) {
   process.stderr.write(`${message}\n`);
   process.exit(1);
 }
+
+// fullshift plan <round file> [--json]: no key, no Docker, starts nothing.
+function planCommand(argv) {
+  const json = argv.includes('--json');
+  const rest = argv.filter((a) => a !== '--json');
+  if (rest.length !== 1 || rest[0].startsWith('--')) usageError('Give one round file.');
+  let round;
+  try {
+    round = readRound(rest[0]);
+  } catch (e) {
+    process.stderr.write(`${e.message}\n`);
+    process.exit(2);
+  }
+  const plan = planRound(round);
+  const dollars = (n) => `$${n.toFixed(2)}`;
+  if (json) {
+    process.stdout.write(`${JSON.stringify({
+      name: round.name,
+      runs: plan.runs.length,
+      maxUsd: plan.maxUsd,
+      limitUsd: plan.limitUsd,
+      fits: plan.fits,
+      slots: plan.runs.map((r) => r.slot),
+    })}\n`);
+  } else {
+    process.stdout.write(`Round ${round.name}: ${plan.runs.length} runs, at most ${dollars(plan.maxUsd)}, limit ${dollars(plan.limitUsd)}: ${plan.fits ? 'it fits.' : 'it does not fit.'}\n`);
+  }
+  if (!plan.fits) {
+    process.stderr.write(`The round can cost up to ${dollars(plan.maxUsd)}, more than its limit of ${dollars(plan.limitUsd)}. Nothing was started.\n`);
+    process.exit(1);
+  }
+  process.exit(0);
+}
+
+if (process.argv[2] === 'plan') planCommand(process.argv.slice(3));
 
 const args = parse(process.argv.slice(2));
 const jobFolder = resolve(args.job);
