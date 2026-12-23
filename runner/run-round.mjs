@@ -8,7 +8,16 @@ import { startCostMeter } from './cost-meter.mjs';
 import { KINDS, loadPrices } from './meter-usage.mjs';
 import { makeReviewer } from './reviewer.mjs';
 import { planRound, runMaxUsd, stopOf } from './round.mjs';
-import { runOnce } from './run-once.mjs';
+import { runOnce, timeStopOf } from './run-once.mjs';
+import { DEFAULT_LIMIT_MS } from './grader-container.mjs';
+
+// a sleep that ends early when the signal aborts
+function sleep(ms, signal) {
+  return new Promise((done) => {
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener('abort', () => { clearTimeout(timer); done(); }, { once: true });
+  });
+}
 
 const runnerFolder = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_UPSTREAM = 'https://api.anthropic.com';
@@ -34,6 +43,9 @@ export async function runRound({
   toolLabel,
   timeLimitMs,
   gradeLimitMs,
+  machineMs = 340 * 60000,
+  now = Date.now,
+  wait = sleep,
 }) {
   const plan = planRound(round);
   const order = slots === undefined ? plan.runs.map((r) => r.slot) : [...slots];
@@ -59,6 +71,14 @@ export async function runRound({
   let toolUsd = 0;
   let planUsd = 0;
   const refused = [];
+  const missing = [];
+  let planClosed = null;
+  const machineStart = now();
+  const missingSlot = (slot, opensAt) => ({
+    slot,
+    why: `Slot ${slot} was not run: the Claude plan is at its limit and ${opensAt ? `opens again at ${opensAt}, too late for this machine's time` : 'the time it opens is not known'}.`,
+    planOpensAt: opensAt,
+  });
   let closed = null;
   const stillToCome = (index) => order.slice(index).reduce((sum, s) => sum + maxOf(s), 0);
   const spent = () => toolUsd + (meter ? meter.spentUsd() : 0);
@@ -71,21 +91,27 @@ export async function runRound({
     for (let i = 0; i < order.length; i++) {
       if (signal?.aborted) break;
       const slot = order[i];
-      const over = spent() + stillToCome(i) > round.limitUsd;
-      if (over) {
+      const run = plan.runs[slot];
+      const job = jobOf(slot);
+      const pay = round.pay?.[run.tool] ?? 'key';
+      if (pay === 'plan' && planClosed) {
+        missing.push(missingSlot(slot, planClosed.opensAt));
+        continue;
+      }
+      // each run has the image that holds its own tool; the grader has the base image
+      const slotImages = imagesFor ? await imagesFor(connectors[run.tool]) : images;
+      for (;;) {
+      if (signal?.aborted) break;
+      if (spent() + stillToCome(i) > round.limitUsd) {
         for (const s of order.slice(i)) {
           refused.push({
             slot: s,
             why: `Slot ${s} did not start: what was spent and the most the runs still to come may cost would pass the round's limit of $${round.limitUsd}.`,
           });
         }
+        i = order.length;
         break;
       }
-      const run = plan.runs[slot];
-      const job = jobOf(slot);
-      // each run has the image that holds its own tool; the grader has the base image
-      const slotImages = imagesFor ? await imagesFor(connectors[run.tool]) : images;
-      const pay = round.pay?.[run.tool] ?? 'key';
       const result = await runOne({
         job: job.folder,
         connector: connectors[run.tool],
@@ -114,6 +140,19 @@ export async function runRound({
         if (r.paidBy === 'plan') planUsd += r.modelUsd ?? 0;
         else toolUsd += r.modelUsd ?? 0;
       }
+      const last = result.records.at(-1);
+      if (last?.brokenBy !== 'plan limit') break;
+      const opensAt = last.planOpensAt ?? null;
+      const opensMs = opensAt ? Date.parse(opensAt) : NaN;
+      const waitMs = opensMs - now();
+      const needMs = Math.max(waitMs, 0) + timeStopOf(job.size, timeLimitMs) + (gradeLimitMs ?? DEFAULT_LIMIT_MS);
+      if (Number.isNaN(opensMs) || needMs > machineStart + machineMs - now()) {
+        planClosed = { opensAt };
+        missing.push(missingSlot(slot, opensAt));
+        break;
+      }
+      if (waitMs > 0) await wait(waitMs, signal);
+      }
     }
   } finally {
     if (meter) closed = await meter.close();
@@ -131,6 +170,7 @@ export async function runRound({
       keyUsd: toolUsd,
       planUsd,
       refused,
+      missing,
     };
     const first = order.length ? order[0] : 0;
     writeFileSync(join(outDir, `round-part-${first}-${randomBytes(4).toString('hex')}.json`), scrub(JSON.stringify(part, null, 2)) + '\n');

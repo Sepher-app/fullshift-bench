@@ -35,6 +35,11 @@ function lowered(wanted, ceiling) {
   return Number.isFinite(wanted) && wanted > 0 ? Math.min(wanted, ceiling) : ceiling;
 }
 
+/** The time stop of a job of this size, lowered by timeLimitMs as runBox does. */
+export function timeStopOf(size, timeLimitMs) {
+  return lowered(timeLimitMs, STOPS[size].timeMs);
+}
+
 function cleanEnv() {
   const env = {};
   for (const [name, value] of Object.entries(process.env)) {
