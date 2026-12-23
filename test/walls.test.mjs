@@ -74,6 +74,18 @@ test('a connector that exports a wall setting is refused by name before any dock
   }
 });
 
+test('a connector with empty container and docker fields is not refused for walls', async () => {
+  const job = join(work, 'a-job-null');
+  cpSync(resolve('test', 'sample-job'), job, { recursive: true });
+  const file = join(work, 'null-fields-connector.mjs');
+  writeFileSync(file, "export default { name: 'null-fields', container: null, docker: 'text' };\n");
+  const docker = new Proxy({}, { get: () => () => { throw new Error('docker was called'); } });
+  await assert.rejects(
+    runBox({ job, connector: file, key: 'sk-test-' + 'c'.repeat(24), model: 'm', outDir: join(work, 'out2'), workDir: join(work, 'w2'), docker }),
+    (e) => e.message === 'docker was called',
+  );
+});
+
 test('a job.json with a wall field cannot change what the grader container gets', () => {
   const job = join(work, 'job-with-wall');
   cpSync(resolve('test', 'sample-job'), job, { recursive: true });
