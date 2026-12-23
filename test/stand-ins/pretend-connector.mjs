@@ -1,4 +1,4 @@
-﻿import path from 'node:path';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const tool = path.join(path.dirname(fileURLToPath(import.meta.url)), 'pretend-program.mjs');

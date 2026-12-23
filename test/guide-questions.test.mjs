@@ -1,4 +1,4 @@
-﻿// The first half of the guide: checks, questions with defaults, secrets in memory, the start question.
+// The first half of the guide: checks, questions with defaults, secrets in memory, the start question.
 // Only made-up functions: no terminal, no Docker, no model, no real key or token.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

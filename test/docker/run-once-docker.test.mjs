@@ -1,4 +1,4 @@
-﻿// The tests with the real Docker. `npm test` never reaches them; `npm run test:docker` does.
+// The tests with the real Docker. `npm test` never reaches them; `npm run test:docker` does.
 // The model maker is a stand-in server in a container of its own on the run's outer network:
 // no real model and no real key is used.
 import { test } from 'node:test';
