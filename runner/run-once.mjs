@@ -345,7 +345,7 @@ export async function runBox({
     else {
       // the tool ended by itself: its files are made readable before the container is killed
       ended = toolRecord?.ended ?? 'crashed';
-      await openOwnerOnlyFiles(docker, n.tool);
+      if (ended !== 'time limit') await openOwnerOnlyFiles(docker, n.tool);
     }
   } catch (e) {
     if (e instanceof RunAborted) ended = 'aborted';
