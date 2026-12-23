@@ -55,10 +55,13 @@ export async function runTool({ connector, folder, request, limitMs, env, user }
   let notFound = false;
   let readLine = null;
   let answerText = null;
+  let restartFor = null;
+  let pendingRestart = null;
+  let toolEnv = {};
+  let closeInput = false;
 
   let markStopped;
   const stopped = new Promise((r) => (markStopped = r));
-  let startInput = '';
   const stop = (why) => {
     if (ending) return;
     ending = why;
@@ -68,32 +71,22 @@ export async function runTool({ connector, folder, request, limitMs, env, user }
 
   const timer = setTimeout(() => stop('time limit'), Math.max(0, limitMs - (Date.now() - startMs)));
 
-  try {
-    const started = connector.start({ request, env });
-    const { program, args, input } = started;
-    startInput = input;
-    readLine = typeof started.read === 'function' ? started.read : (l) => connector.read(l);
-    answerText = typeof started.answer === 'function' ? started.answer : (t) => connector.answer(t);
-    // names the caller gave are never replaced by the connector
-    const toolEnv = { ...(started.env ?? {}), ...env };
+  // Starts one program and waits until it is closed (or the run is stopped).
+  const runOne = async (program, args, input) => {
+    let spawned;
     try {
-      child = startProgram(program, args, { cwd: folder, env: toolEnv, ...user });
+      spawned = startProgram(program, args, { cwd: folder, env: toolEnv, ...user });
     } catch (e) {
       const message = String(e?.message ?? e);
       if (message.includes('Program not found')) {
         notFound = true;
         output += `The tool's program was not found: ${program}. ${message}`;
-      } else {
-        throw e;
+        return;
       }
+      throw e;
     }
-  } catch (e) {
-    crashed = true;
-    output += String(e?.message ?? e);
-  }
-
-  if (child) {
-    const spawned = child;
+    child = spawned;
+    exitCode = null;
     spawned.stdin.on('error', () => {});
 
     const handleLine = (line) => {
@@ -118,7 +111,9 @@ export async function runTool({ connector, folder, request, limitMs, env, user }
           stop('too many questions');
         } else {
           answered += 1;
-          safeWrite(spawned, answerText(ANSWER_TEXT));
+          // a program that ends after each turn gets its answer in a second start
+          if (restartFor) pendingRestart = restartFor(ANSWER_TEXT);
+          else safeWrite(spawned, answerText(ANSWER_TEXT));
         }
       }
     };
@@ -148,12 +143,33 @@ export async function runTool({ connector, folder, request, limitMs, env, user }
       });
     });
 
-    safeWrite(spawned, startInput);
+    safeWrite(spawned, input);
+    if (closeInput) spawned.stdin.end();
 
     // children may hold the pipes a moment after the end; do not wait long for them
     await Promise.race([closed, stopped.then(() => new Promise((r) => setTimeout(r, GRACE_MS)))]);
     if (pending) handleLine(pending.replace(/\r$/, ''));
     await endTree(spawned);
+  };
+
+  try {
+    const started = connector.start({ request, env });
+    readLine = typeof started.read === 'function' ? started.read : (l) => connector.read(l);
+    answerText = typeof started.answer === 'function' ? started.answer : (t) => connector.answer(t);
+    restartFor = typeof started.restart === 'function' ? started.restart : null;
+    closeInput = started.closeInput === true;
+    // names the caller gave are never replaced by the connector
+    toolEnv = { ...(started.env ?? {}), ...env };
+    let next = { program: started.program, args: started.args, input: started.input };
+    while (next) {
+      pendingRestart = null;
+      await runOne(next.program, next.args, next.input);
+      const again = pendingRestart;
+      next = again && !ending && !notFound && !crashed && exitCode === 0 ? again : null;
+    }
+  } catch (e) {
+    crashed = true;
+    output += String(e?.message ?? e);
   }
 
   clearTimeout(timer);
