@@ -33,6 +33,12 @@ test('the README section for people at home says the box is more open than Docke
   assert.match(section, /more open than Docker's own/, 'the section says the box is more open than Docker\'s own');
 });
 
+test('the user fullshift has the fixed number 64001 for user and group, never a number a person has', () => {
+  const text = read('docker', 'tool.Dockerfile');
+  assert.match(text, /groupadd\s+(?:--gid|-g)\s+64001\s+fullshift/);
+  assert.match(text, /useradd\b[^\n]*(?:--uid|-u)\s+64001\b[^\n]*(?:--gid|-g)\s+64001\b[^\n]*\bfullshift\b/);
+});
+
 test('neither the tool Dockerfile nor the README starts with a byte order mark', () => {
   assert.ok(!read('docker', 'tool.Dockerfile').startsWith(BOM), 'tool.Dockerfile has no BOM');
   assert.ok(!read('README.md').startsWith(BOM), 'README.md has no BOM');

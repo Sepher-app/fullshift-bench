@@ -65,6 +65,15 @@ test('the tool profile is Docker\'s own with only the seven wall calls added', (
   assert.deepEqual(syscalls.filter((r) => r !== added[0]), origCalls, 'every original rule is still there, in order');
 });
 
+test('the tool profile has no rule that allows the kernel key calls keyctl, add_key and request_key', () => {
+  const { profile } = load();
+  assert.notEqual(profile.defaultAction, 'SCMP_ACT_ALLOW');
+  for (const call of ['keyctl', 'add_key', 'request_key']) {
+    const allowed = profile.syscalls.filter((r) => r.action === 'SCMP_ACT_ALLOW' && r.names.includes(call));
+    assert.deepEqual(allowed, [], `${call} must stay refused`);
+  }
+});
+
 test('the source address, the exact tag and the commit are written in tool-seccomp.md, and no file starts with a byte order mark', () => {
   const { md } = load();
   assert.match(md, /github\.com\/moby\/profiles/);
