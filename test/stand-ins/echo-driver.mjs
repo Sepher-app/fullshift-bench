@@ -26,6 +26,18 @@ runDriver(async ({ request, ask, start, run }) => {
     writeFileSync(process.env.ECHO_STATE, JSON.stringify(state));
     return;
   }
+  if (request === 'edge' || request === 'huge') {
+    // Exactly 16 MB of letters is read whole; one letter more is refused with a plain error.
+    const n = 16 * 1024 * 1024 + (request === 'huge' ? 1 : 0);
+    const code = `process.stdout.write('x'.repeat(${n}))`;
+    try {
+      state.length = (await run('node', ['-e', code])).stdout.length;
+    } catch (e) {
+      state.error = e.message;
+    }
+    writeFileSync(process.env.ECHO_STATE, JSON.stringify(state));
+    return;
+  }
   if (request === 'fail') throw new Error('the server broke');
   state.answer = await ask(`you said ${request}`);
   writeFileSync(process.env.ECHO_STATE, JSON.stringify(state));

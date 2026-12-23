@@ -1,7 +1,26 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { delimiter } from 'node:path';
-import { parseInputLine, eventLine, readsAsQuestion, outputTail, withToolFolder } from '../runner/drivers/shared.mjs';
+import { parseInputLine, eventLine, readsAsQuestion, outputTail, withToolFolder, stdoutCollector, STDOUT_LIMIT } from '../runner/drivers/shared.mjs';
+
+test('the stdout limit is 16 MB of characters', () => {
+  assert.equal(STDOUT_LIMIT, 16 * 1024 * 1024);
+  assert.equal(stdoutCollector().tooLong, false);
+});
+
+test('stdout is kept whole up to the limit and dropped with a flag past it', () => {
+  const exact = stdoutCollector(6);
+  exact.add('abc');
+  exact.add('def');
+  assert.equal(exact.tooLong, false);
+  assert.equal(exact.text(), 'abcdef');
+  const over = stdoutCollector(6);
+  over.add('abc');
+  over.add('defg');
+  over.add('h');
+  assert.equal(over.tooLong, true);
+  assert.equal(over.text(), '');
+});
 
 test('the input line is a JSON string, anything else is refused', () => {
   assert.equal(parseInputLine('"Make the file"'), 'Make the file');

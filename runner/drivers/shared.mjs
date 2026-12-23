@@ -8,6 +8,31 @@ const TAIL_CHARS = 2000;
 const KEEP_CHARS = 20000;
 const MAX_STDOUT_CHARS = 16 * 1024 * 1024;
 
+export const STDOUT_LIMIT = MAX_STDOUT_CHARS;
+
+/** Keeps a program's whole stdout up to `limit` characters; past that it keeps nothing and says so. */
+export function stdoutCollector(limit = MAX_STDOUT_CHARS) {
+  const pieces = [];
+  let size = 0;
+  let tooLong = false;
+  return {
+    add(d) {
+      if (tooLong) return;
+      size += d.length;
+      if (size > limit) {
+        tooLong = true;
+        pieces.length = 0;
+        return;
+      }
+      pieces.push(d);
+    },
+    get tooLong() {
+      return tooLong;
+    },
+    text: () => pieces.join(''),
+  };
+}
+
 /** The input line is a JSON string: gives its text, throws for anything else. */
 export function parseInputLine(line) {
   let value;
@@ -98,32 +123,24 @@ export function runDriver(main, { toolFolder } = {}) {
         reject(e);
         return;
       }
-      const pieces = [];
-      let size = 0;
-      let tooLong = false;
+      const out = stdoutCollector();
       let stderr = '';
       child.stdout.setEncoding('utf8');
       child.stderr.setEncoding('utf8');
       child.stdout.on('data', (d) => {
-        if (tooLong) return;
-        size += d.length;
-        if (size > MAX_STDOUT_CHARS) {
-          tooLong = true;
-          pieces.length = 0;
-          endTree(child).catch(() => {});
-          return;
-        }
-        pieces.push(d);
+        const was = out.tooLong;
+        out.add(d);
+        if (out.tooLong && !was) endTree(child).catch(() => {});
       });
       child.stderr.on('data', (d) => (stderr = outputTail(stderr + d, KEEP_CHARS)));
       child.on('error', (e) => reject(e));
       child.on('close', (code) => {
         children.delete(child);
-        if (tooLong) {
+        if (out.tooLong) {
           reject(new Error(`${program} printed more than 16 MB on stdout, which is too long to read`));
           return;
         }
-        const stdout = pieces.join('');
+        const stdout = out.text();
         const tail = outputTail(`${outputTail(stdout, TAIL_CHARS)}${stderr}`, TAIL_CHARS);
         if (tail) process.stderr.write(`[${program}] ${tail}\n`);
         resolve({ code, stdout, stderr });

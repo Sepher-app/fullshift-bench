@@ -91,6 +91,20 @@ test('a long JSON reply with letters of more than one byte is read back equal', 
   assert.equal(readState(state).big, true);
 });
 
+test('output of exactly 16 MB is read whole', { timeout: 60000 }, async () => {
+  const { code, state } = await runDriver('edge').done;
+  assert.equal(code, 0);
+  assert.equal(readState(state).length, 16 * 1024 * 1024);
+});
+
+test('output of more than 16 MB is refused with a plain error', { timeout: 60000 }, async () => {
+  const { code, state } = await runDriver('huge').done;
+  assert.equal(code, 0);
+  const s = readState(state);
+  assert.equal(s.length, undefined);
+  assert.match(s.error, /more than 16 MB/);
+});
+
 test('a thrown error prints crashed with why, exits 1 and leaves no server', { timeout: 60000 }, async () => {
   const { code, events, state } = await runDriver('fail').done;
   assert.equal(code, 1);
