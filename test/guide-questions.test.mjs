@@ -1,4 +1,4 @@
-// The first half of the guide: checks, questions with defaults, secrets in memory, the start question.
+﻿// The first half of the guide: checks, questions with defaults, secrets in memory, the start question.
 // Only made-up functions: no terminal, no Docker, no model, no real key or token.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -97,7 +97,7 @@ test('an unusable tool, model or money answer is asked again', async () => {
   assert.match(t.calls[0].connector, /claude-code\.mjs$/);
   assert.equal(t.calls[0].model, 'claude-sonnet-5-6');
   assert.equal(t.calls[0].moneyStopUsd, 3);
-  assert.equal(t.asked.length, 10);
+  assert.equal(t.asked.filter((a) => !/press enter/i.test(a)).length, 10);
 });
 
 test('the tool list is numbered from 1 and says which tools can run on a plan', async () => {
@@ -112,7 +112,7 @@ test('a tool that cannot run on a plan is paid by key with no pay question', asy
   const t = await setup({ answers: ['pi', '', '', '', 'yes'], env: { ANTHROPIC_API_KEY: KEY } });
   const code = await guide(t.options);
   assert.equal(code, 0);
-  assert.equal(t.asked.length, 5, 'tool, job, model, money, start only');
+  assert.equal(t.asked.filter((a) => !/press enter/i.test(a)).length, 5, 'tool, job, model, money, start only');
   assert.equal(t.calls[0].pay, 'key');
   assert.equal(t.calls[0].key, KEY);
   assert.match(t.calls[0].connector, /pi\.mjs$/);
@@ -157,7 +157,7 @@ test('before starting it shows every item and starts only after yes', async () =
     ['own files', /never[^.]*your files|your files[^.]*never/i],
     ['sent only to', /model maker[^.]*package servers|package servers[^.]*model maker/i],
   ]) assert.match(out, re, name);
-  assert.ok(t.asked.at(-1).includes('[no]'));
+  assert.ok(t.asked.find((a) => /^start/i.test(a)).includes('[no]'));
 });
 
 test('an empty answer or no at the start question never starts the run', async () => {
