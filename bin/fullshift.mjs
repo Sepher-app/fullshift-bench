@@ -279,7 +279,7 @@ const hide = (text) => {
 };
 if (!key) {
   fail(planToken
-    ? 'There is no key. Set ANTHROPIC_API_KEY in the environment: the reviewer is always paid by the key, also on a plan.'
+    ? 'There is no key. Set ANTHROPIC_API_KEY in the environment: the reviewer is always paid by the key, also on a plan. To try a job on a Claude plan with nobody reviewing it, start `fullshift` with no arguments in a terminal.'
     : 'There is no key. Set ANTHROPIC_API_KEY in the environment; it is never taken as an argument.');
 }
 let pay = args.pay;
