@@ -9,5 +9,6 @@ export function standInRound() {
     connectorOf: () => toolFile,
     reviewer: async () => ({ verdict: 'merge', reason: 'This is a stand-in review: nothing was looked at.' }),
     standIn: true,
+    toolLabel: (name) => `stand-in ${name}`,
   };
 }
