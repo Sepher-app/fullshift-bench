@@ -166,6 +166,22 @@ async function refuseBadPay({ pay, planToken, connector }) {
   }
 }
 
+const WALL_NAMES = ['seccomp', 'apparmor', 'systempaths', 'securityOpt', 'security', 'privileged'];
+
+// A connector may not set or change the walls of the box: refused by name, before anything is made.
+async function refuseWallFields(connector, mod) {
+  const top = mod?.default ?? mod ?? {};
+  const places = [['', top], ['', mod ?? {}], ['container.', top.container], ['docker.', top.docker]];
+  for (const [prefix, obj] of places) {
+    if (!obj || typeof obj !== 'object') continue;
+    for (const field of WALL_NAMES) {
+      if (field in obj) {
+        throw new Error(`The connector ${await connectorName(connector)} sets ${prefix}${field}: a connector may not change the walls of the box.`);
+      }
+    }
+  }
+}
+
 /** The tool part of a run: the box, the tool in it with its stops, and everything taken away. */
 export async function runBox({
   job: jobFolder,
@@ -188,6 +204,7 @@ export async function runBox({
 }) {
   await refuseBadPay({ pay, planToken, connector });
   const connectorModule = await import(pathToFileURL(resolve(connector)).href).catch(() => ({}));
+  await refuseWallFields(connector, connectorModule);
   const driverFiles = driverMounts(resolve(connector), connectorModule.default ?? connectorModule);
   const onPlan = pay === 'plan';
   const job = readJob(jobFolder);
