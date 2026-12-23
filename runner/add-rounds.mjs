@@ -17,7 +17,7 @@ export function addRounds(files) {
   if (!Array.isArray(files) || files.length < 2) throw new Error('Give two or more round files to add.');
 
   for (const f of files) {
-    if (!f || typeof f !== 'object' || typeof f.name !== 'string') throw new Error('A round file has no name.');
+    if (typeof f?.name !== 'string') throw new Error('A round file has no name.');
     if (f.reviewModel === undefined) throw new Error(`The round ${f.name} has no reviewModel, so it cannot be checked.`);
     for (const field of ['version', 'paidBy']) {
       if (!Array.isArray(f.runs) || f.runs.some((r) => !(field in r) || r[field] === undefined)) {
