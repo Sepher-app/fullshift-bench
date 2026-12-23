@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
+import { resolve, join } from 'node:path';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { driverMounts, DRIVER_PATH } from '../runner/driver-mounts.mjs';
 
 const connectorFile = resolve('runner', 'connectors', 'x.mjs');
@@ -18,6 +19,18 @@ test('a driver beside the connector is mounted read only with its shared code', 
   assert.equal(resolve(by['/fullshift/shared.mjs'].source), resolve('runner', 'drivers', 'shared.mjs'));
   assert.equal(resolve(by['/fullshift/process.mjs'].source), resolve('runner', 'process.mjs'));
   for (const m of mounts) assert.equal(m.readOnly, true, m.target);
+});
+
+test('a file in the drivers folder that is not .mjs is refused even when it exists', () => {
+  const root = resolve('test', '.work', `mounts-${process.pid}`);
+  try {
+    mkdirSync(join(root, 'connectors'), { recursive: true });
+    mkdirSync(join(root, 'drivers'), { recursive: true });
+    writeFileSync(join(root, 'drivers', 'a.txt'), 'x');
+    assert.throws(() => driverMounts(join(root, 'connectors', 'x.mjs'), { driver: '../drivers/a.txt' }), (e) => e.message.includes('a.txt'));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 const refused = [
