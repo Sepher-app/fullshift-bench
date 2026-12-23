@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 // Asks questions on the given streams. Readline prints the question itself, so it stays on the screen.
 export function terminalAsk({ input, output }) {
   const readline = createInterface({ input, output, terminal: true });
-  let hidden = false;
+  let hidden;
   const write = readline._writeToOutput.bind(readline);
   // While hidden, only the question is written, never what was typed.
   readline._writeToOutput = (text) => {
@@ -14,10 +14,7 @@ export function terminalAsk({ input, output }) {
   };
   const question = (text, secret) =>
     new Promise((resolve) => {
-      const ended = () => {
-        hidden = false;
-        resolve(undefined);
-      };
+      const ended = () => resolve(undefined);
       readline.once('close', ended);
       hidden = secret;
       readline.question(text, (answer) => {

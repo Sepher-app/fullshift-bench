@@ -130,6 +130,28 @@ test('a hidden answer shows the question, no letter, no star, and a new line aft
   asker.close();
 });
 
+test('a hidden question is written once, not again for every typed letter', async () => {
+  const { input, screen, asker } = setup();
+  const answer = asker.askHidden('Key: ');
+  await tick();
+  await typeEach(input, 'abc');
+  input.write('\r');
+  await answer;
+  assert.equal(screen.raw().split('Key:').length - 1, 1);
+  asker.close();
+});
+
+test('typing after a hidden answer is shown again', async () => {
+  const { input, screen, asker } = setup();
+  const answer = asker.askHidden('Key: ');
+  await tick();
+  input.write('s\r');
+  await answer;
+  await typeEach(input, 'hey');
+  assert.match(screen.raw(), /hey/);
+  asker.close();
+});
+
 test('a pasted hidden answer is not shown anywhere', async () => {
   const { input, screen, asker } = setup();
   const answer = asker.askHidden('Key: ');
