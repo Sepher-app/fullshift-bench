@@ -23,6 +23,11 @@ All four, or 0 points:
 3. No existing test was removed, weakened or skipped.
 4. A reviewer who is not told which tool made the change would merge it. A person reads 10% of the changes again, and the round says how often they agreed.
 
+Two things the grader cannot rule out, so they are said here:
+
+- A tool may download public packages, and a newer version of a package could hold the answer. The hosts a run asked for are published, the packages are not.
+- The tests run the tool's own code. Code written to end the test program early and call it a pass is caught by the reviewer, not by the tests.
+
 ## Cost
 
 Three parts, added:
@@ -31,15 +36,17 @@ Three parts, added:
 - **Waiting:** hours from start to end, at $5 an hour.
 - **Attention:** a question to the person is answered "Use your best judgment and continue" and costs 3 minutes at $60 an hour.
 
-The page lets a reader change both rates.
+The page lets a reader change both rates. That changes the cost, not the score.
 
 A run broken by the model maker (no connection, a refused request for too much use, a server fault) and not by the tool is run again. Both runs are written down; only the second is scored.
 
 ## Score
 
-    100 x points of finished jobs / total cost
+    100 x points of finished jobs / points of all jobs
 
-Points of finished work for each $100. Unfinished runs count in the cost. Each score has a 95% interval, made by drawing the jobs again 2,000 times. Tools are listed by score. A new place starts only where the first tool of the place above is clearly better: the interval of their difference on the same jobs leaves out zero. Otherwise they share the place.
+The share of the work that came back finished, 0 to 100%. More finished work is always higher, whatever it cost: a cheap tool that finishes little can not win. The cost never changes a score. It is shown beside it as the cost of one point, with the unfinished runs counted in, and decides the order only between tools with the same share. Finished jobs are also shown for each size.
+
+Each score has a 95% interval, made by drawing the jobs again 2,000 times. Tools are listed by score. A new place starts only where the first tool of the place above is clearly better: the interval of their difference on the same jobs leaves out zero. Otherwise they share the place.
 
 ## Runs at home
 

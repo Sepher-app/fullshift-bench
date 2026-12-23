@@ -6,14 +6,17 @@ export const MINUTES_PER_ASK = 3
 export const costOf = (run, rates = RATES) =>
   run.modelUsd + (run.minutes / 60) * rates.waiting + ((run.asks * MINUTES_PER_ASK) / 60) * rates.person
 
+// The score is the share of the work that came back finished, 0 to 100. Cost is never part of it.
 export function totals(runs, rates = RATES) {
   let points = 0
+  let possible = 0
   let cost = 0
   for (const run of runs) {
+    possible += POINTS[run.size]
     if (run.finished) points += POINTS[run.size]
     cost += costOf(run, rates)
   }
-  return { points, cost, score: cost > 0 ? (100 * points) / cost : 0 }
+  return { points, possible, cost, score: possible > 0 ? (100 * points) / possible : 0 }
 }
 
 export function random(seed) {
@@ -56,13 +59,13 @@ export function scoreRound(runs, { rates = RATES, draws = 2000, seed = 1 } = {})
     const pick = jobs.map(() => jobs[Math.floor(next() * jobs.length)])
     for (const tool of tools) {
       let points = 0
-      let cost = 0
+      let possible = 0
       for (const job of pick) {
         const c = cell.get(`${tool}\n${job}`)
         points += c.points
-        cost += c.cost
+        possible += c.possible
       }
-      drawn[tool].push(cost > 0 ? (100 * points) / cost : 0)
+      drawn[tool].push((100 * points) / possible)
     }
   }
   const above = (a, b) => interval(drawn[a].map((v, i) => v - drawn[b][i]))[0] > 0
@@ -82,7 +85,8 @@ export function scoreRound(runs, { rates = RATES, draws = 2000, seed = 1 } = {})
         minutes: own.reduce((n, r) => n + r.minutes, 0),
       }
     })
-    .sort((a, b) => b.score - a.score || a.tool.localeCompare(b.tool))
+    // more finished work is always higher; only the same share is ordered by cost
+    .sort((a, b) => b.score - a.score || a.cost - b.cost || a.tool.localeCompare(b.tool))
   // Down the table, a new place starts only at a tool the first of the current place clearly beats.
   let first = 0
   table.forEach((row, i) => {

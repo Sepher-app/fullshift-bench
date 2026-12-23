@@ -41,17 +41,18 @@
     <section id="results">
       <h2>Results</h2>
       <p class="tag" data-example hidden>example numbers</p>
+      <h3>Work finished</h3>
+      <p class="under">The dot is the share of the work that came back finished. The line is the range it could fall in. Pick a tool to follow it.</p>
+      <div id="score"></div>
+      <h3>Every result</h3>
       <form class="rates" id="rates">
-        <span>Your own prices:</span>
+        <span>Count the cost with your own prices:</span>
         <label>an hour of waiting <b>$<input name="waiting" type="number" min="0" max="500" step="1" value="5" inputmode="decimal"></b></label>
         <label>an hour of a person <b>$<input name="person" type="number" min="0" max="500" step="5" value="60" inputmode="decimal"></b></label>
         <button type="reset">reset</button>
       </form>
-      <h3>Points of finished work for $100</h3>
-      <p class="under">The dot is the score. The line is the range it could fall in. Pick a tool to follow it.</p>
-      <div id="score"></div>
       <div class="scroll" tabindex="0" role="region" aria-label="Results table"><table id="table"></table></div>
-      <p class="under">Tools that share a place are too close to call. The last columns count finished tries.</p>
+      <p class="under">More finished work is always higher. Cost only decides between tools that finished the same share. Tools that share a place are too close to call. The other columns count finished tries.</p>
     </section>
 
     <section id="compare">
@@ -66,8 +67,8 @@
       <ol class="steps">
         <li><span class="n">1</span><h3>The job</h3><p>A real change from an open source project, newer than the model's training. Never one of ours.</p></li>
         <li><span class="n">2</span><h3>Finished</h3><p>Hidden tests pass, nothing else broke, no test was weakened, and a reviewer who doesn't know the tool would merge it.</p></li>
-        <li><span class="n">3</span><h3>The cost</h3><p>Model tokens at list price, plus waiting, plus 3 minutes of a person for each question. Failed tries count.</p></li>
-        <li><span class="n">4</span><h3>The score</h3><p>A small job is 1 point, a medium one 3, a big one 8. The score is the points finished for each $100.</p></li>
+        <li><span class="n">3</span><h3>The score</h3><p>A small job is 1 point, a medium one 3, a big one 8. The score is the share of all points a tool finished, and it alone sets the order.</p></li>
+        <li><span class="n">4</span><h3>The cost</h3><p>Shown beside the score, never in it: model tokens at list price, waiting, and 3 minutes of a person for each question. Failed tries count.</p></li>
       </ol>
       <p class="under">We make Sepher, one of the tools tested. The rules are published before a round, our losses are shown like everyone else's, and anyone can run it again.</p>
     </section>

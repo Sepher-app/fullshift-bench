@@ -11,6 +11,7 @@ const load = async (path) => {
   if (!res.ok) throw new Error(`${path}: ${res.status}`)
   return res.json()
 }
+const percent = (n) => `${Math.round(n)}%`
 const usd = (n) => `$${n.toFixed(2)}`
 const time = (m) => (m < 60 ? `${Math.round(m)} min` : `${Math.floor(Math.round(m) / 60)} h ${Math.round(m) % 60} min`)
 const outcome = (r) => (r.finished ? 'Finished' : `Not finished: ${r.why}`)
@@ -77,10 +78,7 @@ function drawShift(round, rows) {
 }
 
 function drawScore(round, rows) {
-  const top = Math.max(1, ...rows.map((r) => r.interval[1]))
-  const step = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find((s) => top / s <= 6) ?? 5000
-  const max = Math.ceil(top / step) * step
-  const at = (v) => `${(100 * v) / max}%`
+  const at = (v) => `${v}%`
   const base = rows.find((r) => r.tool === round.baseline)
   const lines = rows.map((row) => {
     const line = el('div', { className: 'base' })
@@ -91,12 +89,12 @@ function drawScore(round, rows) {
     const dot = el('div', { className: 'dot' })
     dot.style.left = at(row.score)
     const track = el('div', { className: 'track', tabIndex: 0 }, line, range, dot)
-    const words = `${row.score.toFixed(1)} points for each $100\nRange ${row.interval.map((v) => v.toFixed(1)).join(' to ')}\n${round.baseline}: ${base.score.toFixed(1)}`
+    const words = `${percent(row.score)} of the work finished\nRange ${row.interval.map(percent).join(' to ')}\n${round.baseline}: ${percent(base.score)}`
     track.setAttribute('role', 'img')
     track.setAttribute('aria-label', `${row.tool}: ${words.replaceAll('\n', '. ')}`)
-    return rowOf(row.tool, tipped(track, words), el('span', {}, row.score.toFixed(1)))
+    return rowOf(row.tool, tipped(track, words), el('span', {}, percent(row.score)))
   })
-  $('score').replaceChildren(...lines, axis(max, step, String), el('p', { className: 'under' }, `Dashed line: ${round.baseline}, ${base.score.toFixed(1)}`))
+  $('score').replaceChildren(...lines, axis(100, 25, percent), el('p', { className: 'under' }, `Dashed line: ${round.baseline}, ${percent(base.score)}`))
 }
 
 const headRow = (names, left) => el('thead', {}, el('tr', {}, ...names.map((n, i) => el('th', { scope: 'col', className: left.includes(i) ? 'l' : '' }, n))))
@@ -104,22 +102,23 @@ const headRow = (names, left) => el('thead', {}, el('tr', {}, ...names.map((n, i
 function drawTable(round, rows) {
   const kinds = [...new Set(round.runs.map((r) => r.kind))]
   const shared = (row) => rows.filter((r) => r.place === row.place).length > 1
+  const sizes = Object.entries({ S: 'Small', M: 'Medium', L: 'Large' }).filter(([s]) => round.runs.some((r) => r.size === s))
   const body = rows.map((row) => {
-    const cells = kinds.map((kind) => {
-      const own = round.runs.filter((r) => r.tool === row.tool && r.kind === kind)
+    const count = (is) => {
+      const own = round.runs.filter((r) => r.tool === row.tool && is(r))
       const done = own.filter((r) => r.finished).length
       return el('td', { className: done === own.length ? 'main' : '' }, String(done), el('span', { className: 'low' }, ` of ${own.length}`))
-    })
+    }
     return el('tr', { className: row.tool === picked ? 'picked' : '' },
       el('td', { title: shared(row) ? 'Shared place' : '' }, `${shared(row) ? '=' : ''}${row.place}`),
       el('td', { className: 'l' }, row.tool),
-      el('td', { className: 'main' }, row.score.toFixed(1)),
-      el('td', {}, `${Math.round((100 * row.finished) / row.runs)}%`),
+      el('td', { className: 'main' }, percent(row.score)),
+      ...sizes.map(([s]) => count((r) => r.size === s)),
       el('td', {}, row.costPerPoint === null ? 'none' : usd(row.costPerPoint)),
       el('td', {}, row.medianMinutes === null ? 'none' : time(row.medianMinutes)),
-      ...cells)
+      ...kinds.map((kind) => count((r) => r.kind === kind)))
   })
-  $('table').replaceChildren(headRow(['Place', 'Tool', 'Points for $100', 'Finished', 'Cost of a point', 'Usual time', ...kinds], [1]), el('tbody', {}, ...body))
+  $('table').replaceChildren(headRow(['Place', 'Tool', 'Work finished', ...sizes.map(([, name]) => name), 'Cost of a point', 'Usual time', ...kinds], [1]), el('tbody', {}, ...body))
 }
 
 function drawPair(round, rates) {

@@ -10,7 +10,23 @@ test('cost is model money, waiting and attention', () => {
 })
 
 test('an unfinished run earns nothing and its cost counts', () => {
-  assert.deepEqual(totals([run('a', 'j', true), run('a', 'k', false)]), { points: 1, cost: 12, score: 100 / 12 })
+  assert.deepEqual(totals([run('a', 'j', true), run('a', 'k', false)]), { points: 1, possible: 2, cost: 12, score: 50 })
+})
+
+test('more finished work is higher, however cheap the other tool is', () => {
+  const runs = ['j', 'k', 'l', 'm'].flatMap((j) => [run('good', j, true, { modelUsd: 50 }), run('cheap', j, j === 'j', { modelUsd: 0.01 })])
+  assert.deepEqual(scoreRound(runs).map((r) => [r.tool, r.score, r.place]), [['good', 100, 1], ['cheap', 25, 2]])
+})
+
+test('cost orders only tools that finished the same share', () => {
+  const runs = ['j', 'k', 'l'].flatMap((j) => [run('a', j, true, { modelUsd: 9 }), run('b', j, true)])
+  assert.deepEqual(scoreRound(runs).map((r) => [r.tool, r.place]), [['b', 1], ['a', 1]])
+})
+
+test('the prices of a reader change the cost and never a score', () => {
+  const { runs } = JSON.parse(readFileSync(new URL('../site/data/round.json', import.meta.url)))
+  const scores = (rates) => scoreRound(runs, { rates }).map((r) => [r.tool, r.score]).sort()
+  assert.deepEqual(scores({ waiting: 0, person: 0 }), scores({ waiting: 60, person: 200 }))
 })
 
 test('sizes are worth 1, 3 and 8 points', () => {
