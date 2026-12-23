@@ -1,0 +1,118 @@
+// The runs of one round on one machine, under the round's one money limit.
+// The reviewer's money is counted through a meter of its own and kept apart from every run.
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startCostMeter } from './cost-meter.mjs';
+import { KINDS, loadPrices } from './meter-usage.mjs';
+import { makeReviewer } from './reviewer.mjs';
+import { planRound, runMaxUsd, MONEY_STOP_USD } from './round.mjs';
+import { runOnce } from './run-once.mjs';
+
+const runnerFolder = dirname(fileURLToPath(import.meta.url));
+const DEFAULT_UPSTREAM = 'https://api.anthropic.com';
+
+const defaultConnectorOf = (name) => join(runnerFolder, 'connectors', `${name}.mjs`);
+
+export async function runRound({
+  round,
+  slots,
+  key,
+  upstream = DEFAULT_UPSTREAM,
+  outDir,
+  workDir,
+  docker,
+  images,
+  signal,
+  connectorOf = defaultConnectorOf,
+  reviewer,
+  standIn = false,
+  timeLimitMs,
+  gradeLimitMs,
+}) {
+  const plan = planRound(round);
+  const order = slots === undefined ? plan.runs.map((r) => r.slot) : [...slots];
+  for (const s of order) {
+    if (!plan.runs[s]) throw new Error(`Slot ${s} is not a slot of the round ${round.name}.`);
+  }
+  const connectors = {};
+  for (const name of round.tools) {
+    connectors[name] = resolve(connectorOf(name));
+    if (!existsSync(connectors[name])) throw new Error(`The tool "${name}" has no connector file: ${connectors[name]}`);
+  }
+  const scrub = (text) => (key ? String(text).split(key).join('[key]') : String(text));
+  const jobOf = (slot) => round.jobs.find((j) => j.id === plan.runs[slot].job);
+  const maxOf = (slot) => runMaxUsd(round, jobOf(slot));
+
+  mkdirSync(outDir, { recursive: true });
+  let meter = null;
+  if (!reviewer) {
+    meter = await startCostMeter({ upstream, key, prices: loadPrices(), moneyStopUsd: Infinity });
+    reviewer = makeReviewer({ address: meter.url, key: meter.token, model: round.reviewModel });
+  }
+
+  let toolUsd = 0;
+  const refused = [];
+  let closed = null;
+  const stillToCome = (index) => order.slice(index).reduce((sum, s) => sum + maxOf(s), 0);
+  const spent = () => toolUsd + (meter ? meter.spentUsd() : 0);
+
+  try {
+    for (let i = 0; i < order.length; i++) {
+      if (signal?.aborted) break;
+      const slot = order[i];
+      const over = spent() + stillToCome(i) > round.limitUsd;
+      if (over) {
+        for (const s of order.slice(i)) {
+          refused.push({
+            slot: s,
+            why: `Slot ${s} did not start: what was spent and the most the runs still to come may cost would pass the round's limit of $${round.limitUsd}.`,
+          });
+        }
+        break;
+      }
+      const run = plan.runs[slot];
+      const job = jobOf(slot);
+      const result = await runOnce({
+        job: job.folder,
+        connector: connectors[run.tool],
+        moneyStopUsd: MONEY_STOP_USD[job.size],
+        key,
+        upstream,
+        model: round.model,
+        outDir,
+        workDir,
+        docker,
+        images,
+        signal,
+        timeLimitMs,
+        gradeLimitMs,
+        reviewer,
+        n: run.n,
+        label: { round: round.name, slot, standIn },
+        // a second try costs as much as a run: it starts only when it fits as well
+        mayRetry: (first) =>
+          spent() + (first?.modelUsd ?? 0) + maxOf(slot) + stillToCome(i + 1) <= round.limitUsd,
+      });
+      for (const r of result.records) toolUsd += r.modelUsd ?? 0;
+    }
+  } finally {
+    if (meter) closed = await meter.close();
+    const models = Object.values(closed?.models ?? {});
+    const reviewerTokens = models.reduce((a, m) => a + KINDS.reduce((b, k) => b + (m.usage?.[k] ?? 0), 0), 0);
+    const reviewerFailures = Object.values(closed?.makerFailures ?? {}).reduce((a, b) => a + b, 0);
+    const reviewerUsd = closed?.spentUsd ?? 0;
+    const part = {
+      round: round.name,
+      slots: order,
+      reviewerUsd,
+      reviewerTokens,
+      reviewerFailures,
+      spentUsd: toolUsd + reviewerUsd,
+      refused,
+    };
+    const first = order.length ? order[0] : 0;
+    writeFileSync(join(outDir, `round-part-${first}-${randomBytes(4).toString('hex')}.json`), scrub(JSON.stringify(part, null, 2)) + '\n');
+  }
+}
