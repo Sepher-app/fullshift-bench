@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { startCostMeter } from './cost-meter.mjs';
 import { KINDS, loadPrices } from './meter-usage.mjs';
 import { makeReviewer } from './reviewer.mjs';
-import { planRound, runMaxUsd, MONEY_STOP_USD } from './round.mjs';
+import { planRound, runMaxUsd, stopOf } from './round.mjs';
 import { runOnce } from './run-once.mjs';
 
 const runnerFolder = dirname(fileURLToPath(import.meta.url));
@@ -78,7 +78,7 @@ export async function runRound({
       const result = await runOnce({
         job: job.folder,
         connector: connectors[run.tool],
-        moneyStopUsd: MONEY_STOP_USD[job.size],
+        moneyStopUsd: stopOf(round, job.size),
         key,
         upstream,
         model: round.model,

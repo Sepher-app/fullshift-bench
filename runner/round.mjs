@@ -54,7 +54,21 @@ export function readRound(file) {
   if (typeof data.limitUsd !== 'number' || !Number.isFinite(data.limitUsd) || data.limitUsd <= 0) refuse('limitUsd', 'must be a number above zero');
   const baseline = data.baseline === undefined ? data.tools[0] : data.baseline;
   if (!data.tools.includes(baseline)) refuse('baseline', 'must be one of the tools');
+  const moneyStopUsd = { ...MONEY_STOP_USD };
+  if (data.moneyStopUsd !== undefined) {
+    const given = data.moneyStopUsd;
+    if (given === null || typeof given !== 'object' || Array.isArray(given) || Object.keys(given).length === 0) {
+      refuse('moneyStopUsd', 'must be an object with one or more of S, M and L');
+    }
+    for (const [size, value] of Object.entries(given)) {
+      if (!Object.hasOwn(MONEY_STOP_USD, size)) refuse('moneyStopUsd', `has an unknown size "${size}" (only S, M and L)`);
+      if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) refuse('moneyStopUsd', `must be a number above zero for size ${size}`);
+      if (value > MONEY_STOP_USD[size]) refuse('moneyStopUsd', `must not be above the stop of size ${size} in RULES.md ($${MONEY_STOP_USD[size]})`);
+      moneyStopUsd[size] = value;
+    }
+  }
   return {
+    moneyStopUsd,
     name: data.name,
     model: data.model,
     reviewModel,
@@ -73,9 +87,14 @@ export function reviewerMaxUsd(round, job) {
   return usdOf(usage, price);
 }
 
+/** The money stop of a size in this round: its own, or the one in RULES.md. */
+export function stopOf(round, size) {
+  return round.moneyStopUsd?.[size] ?? MONEY_STOP_USD[size];
+}
+
 /** The most one run can cost: the money stop of its size plus the reviewer's most. */
 export function runMaxUsd(round, job) {
-  return MONEY_STOP_USD[job.size] + reviewerMaxUsd(round, job);
+  return stopOf(round, job.size) + reviewerMaxUsd(round, job);
 }
 
 /** The slots of a round and the most they can cost. Starts nothing. */

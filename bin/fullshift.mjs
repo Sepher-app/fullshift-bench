@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import * as docker from '../runner/docker.mjs';
 import { runOnce } from '../runner/run-once.mjs';
 import { makeReviewer } from '../runner/reviewer.mjs';
-import { planRound, readRound } from '../runner/round.mjs';
+import { planRound, readRound, stopOf } from '../runner/round.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const IMAGES = { tool: 'fullshift-tool:latest', gate: 'fullshift-gate:latest' };
@@ -86,9 +86,12 @@ function planCommand(argv) {
   }
   const plan = planRound(round);
   const dollars = (n) => `$${n.toFixed(2)}`;
+  const usedSizes = ['S', 'M', 'L'].filter((s) => round.jobs.some((j) => j.size === s));
+  const stops = Object.fromEntries(usedSizes.map((s) => [s, stopOf(round, s)]));
   if (json) {
     process.stdout.write(`${JSON.stringify({
       name: round.name,
+      moneyStopUsd: stops,
       runs: plan.runs.length,
       maxUsd: plan.maxUsd,
       limitUsd: plan.limitUsd,
@@ -96,6 +99,7 @@ function planCommand(argv) {
       slots: plan.runs.map((r) => r.slot),
     })}\n`);
   } else {
+    process.stdout.write(`Money stop per run: ${usedSizes.map((s) => `${s} ${dollars(stops[s])}`).join(', ')}\n`);
     process.stdout.write(`Round ${round.name}: ${plan.runs.length} runs, at most ${dollars(plan.maxUsd)}, limit ${dollars(plan.limitUsd)}: ${plan.fits ? 'it fits.' : 'it does not fit.'}\n`);
   }
   if (!plan.fits) {
