@@ -188,7 +188,7 @@ export function checkRoundWorkflow(text) {
         const line = stripComment(raw);
         if (!line.includes(`secrets.${secret}`)) continue;
         const ok = (job.name === 'run' && gated.test(line)) || (job.name === 'plan' && tested.test(line));
-        if (!ok) problems.push(`${f}: job "${job.name}" uses the secret ${secret} in a way that is not allowed (only the run job, as an env value gated by inputs.really == 'run'; the plan job may only test it for yes or no).`);
+        if (!ok) problems.push(`${f}: job "${job.name}" uses the secret ${secret} in a way that is not allowed (only the run job, as an env value gated by inputs.really being run; the plan job may only test it for yes or no).`);
       }
     }
     for (const script of runScripts(job.lines)) {
