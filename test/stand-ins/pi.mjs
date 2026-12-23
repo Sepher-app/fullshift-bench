@@ -75,6 +75,11 @@ async function onPrompt(c) {
       emit({ type: 'extension_ui_request', id: 'ui-1', method, message: 'hello', title: 'hello', text: 'x' });
       return settle('All done.');
     }
+    if (method === 'selectnone') {
+      waiting = { id: 'ui-1', method };
+      emit({ type: 'extension_ui_request', id: 'ui-1', method: 'select', title: 'Pick', options: [] });
+      return;
+    }
     waiting = { id: 'ui-1', method };
     emit({ type: 'extension_ui_request', id: 'ui-1', method, ...dialogs[method] });
     return;
@@ -87,6 +92,7 @@ function onResponse(c) {
   const { method } = waiting;
   const good =
     (method === 'select' && ['Allow', 'Block'].includes(c.value)) ||
+    (method === 'selectnone' && c.cancelled === true && !('value' in c)) ||
     (method === 'confirm' && c.confirmed === true) ||
     ((method === 'input' || method === 'editor') && c.value === ANSWER);
   if (!good) process.exit(7);
