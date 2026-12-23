@@ -69,6 +69,12 @@ test('a run on a plan counts only its reviewer against the limit, and a round th
   assert.equal(planRound(same).fits, false);
 });
 
+test('each slot of a round counts its try from 1 up, one tool after another', async () => {
+  const { readRound, planRound } = await import('../runner/round.mjs');
+  const runs = planRound(readRound(roundFile('tries'))).runs;
+  assert.deepEqual(runs.map((r) => [r.tool, r.n]), [['claude-code', 1], ['pi', 1], ['claude-code', 2], ['pi', 2]]);
+});
+
 test('earlier records of a plan run add nothing to the money spent, and their list price is named apart', async () => {
   const { readEarlier } = await import('../runner/collect-round.mjs');
   const { readRound } = await import('../runner/round.mjs');
