@@ -66,18 +66,25 @@ if (process.env.FULLSHIFT_REALLY === 'run') {
     stop(e.message, 2);
   }
 }
+const planTools = Object.entries(round.pay ?? {}).filter(([, v]) => v === 'plan').map(([t]) => t);
+if (process.env.FULLSHIFT_REALLY === 'run' && planTools.length && !process.env.CLAUDE_CODE_OAUTH_TOKEN) {
+  stop(`A real round that pays ${planTools.join(', ')} with a Claude plan needs the secret CLAUDE_CODE_OAUTH_TOKEN (made with "claude setup-token"), and it is missing. Nothing was started.`, 2);
+}
 // no run or tool of this process is ever given the secret of the files
 delete process.env[KEY_ENV];
 
 const really = process.env.FULLSHIFT_REALLY === 'run' && Boolean(process.env.ANTHROPIC_API_KEY);
 const key = really ? process.env.ANTHROPIC_API_KEY : undefined;
+const planToken = really ? process.env.CLAUDE_CODE_OAUTH_TOKEN || undefined : undefined;
+// the plan token never stays in this process's environment for anything it starts
+delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
 // nothing of the key stays in this process's environment for anything it starts
 if (!really) delete process.env.ANTHROPIC_API_KEY;
 
 const docker = await import('../runner/docker.mjs');
 if (!(await docker.isAvailable())) stop('Docker is not available. Start Docker and try again.', 1);
 
-const scrub = (text) => (key ? String(text).split(key).join('[key]') : String(text));
+const scrub = (text) => [key, planToken].reduce((s, secret) => (secret ? s.split(secret).join('[key]') : s), String(text));
 // each connector has the image that holds its own tool, built once; the grader has the base image
 const imageCache = new Map();
 const imagesFor = (connectorFile) => {
@@ -108,9 +115,11 @@ const extra = really ? {} : (await import('../runner/stand-in.mjs')).standInRoun
 const outDir = resolve(options.out);
 try {
   await runRound({
-    round,
+    // a stand-in round pays every tool by key and never gets the plan token
+    round: really ? round : { ...round, pay: {} },
     slots,
     key,
+    planToken,
     outDir,
     workDir: tmpdir(),
     docker,
@@ -125,14 +134,22 @@ try {
 // a slot that did not start, or a run that was refused, makes this machine fail
 import { readdirSync, readFileSync } from 'node:fs';
 let refused = 0;
+let missing = 0;
 for (const f of readdirSync(outDir)) {
   if (!f.startsWith('round-part-') || !f.endsWith('.json')) continue;
   try {
-    refused += JSON.parse(readFileSync(join(outDir, f), 'utf8')).refused?.length ?? 0;
+    const part = JSON.parse(readFileSync(join(outDir, f), 'utf8'));
+    refused += part.refused?.length ?? 0;
+    const gone = Array.isArray(part.missing) ? part.missing : [];
+    missing += gone.length;
+    for (const m of gone) {
+      process.stdout.write(`Missing: ${typeof m === 'string' ? m : JSON.stringify(m)}${part.planOpensAt ? ` (the plan opens ${part.planOpensAt})` : ''}\n`);
+    }
   } catch {
     refused += 1;
   }
 }
+if (missing) stop(`${missing} slot(s) stayed missing because the plan was used up. See the round-part files in ${outDir}.`, 1);
 if (refused) stop(`${refused} run(s) did not start. See the round-part files in ${outDir}.`, 1);
 process.stdout.write(`${really ? 'Round' : 'Stand-in round'} ${round.name}: records are in ${outDir}\n`);
 process.exit(abort.signal.aborted ? 130 : 0);
