@@ -14,6 +14,17 @@ A whole shift of real coding work, done by coding tools with nobody at the desk.
     npm test          all the tests
     npm run site      the page at http://localhost:4178
 
+## Run it at home
+
+You can run one job yourself. **The command is not published yet**, so for now you run it from a copy of this repository with `node bin/fullshift.mjs`.
+
+- You need Node 22 or newer, and Docker 28 or newer, with Docker running.
+- Start `fullshift` with no arguments. It checks your computer, then asks its questions: which tool, which job, what pays, which model and the most it may spend. Each question shows its default in brackets.
+- The tool sees only the job, never your files.
+- Your key or plan token is kept in memory only. It is never written to a file.
+- The result is your own run, not verified, one job only.
+- To try it, pick the example job `jobs/example-twice`.
+
 **How it is built.** The start (the rules, the scoring, the page) was made by hand with Claude Code. The goals in `goals/GOALS.md` are given to Sepher; each one's time, cost and failures are written in `goals/LOG.md`.
 
 Code: MIT. The typeface in `site/fonts` is under the SIL Open Font License. The paintings are public domain, from Wikimedia Commons. The Sepher name and logo are not covered by the MIT license.
