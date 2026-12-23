@@ -446,12 +446,8 @@ function tokensOf(meter) {
 }
 
 async function hasFiles(connector) {
-  try {
-    const mod = await import(pathToFileURL(resolve(connector)).href);
-    return typeof (mod.default ?? mod).files === 'function';
-  } catch {
-    return false;
-  }
+  const mod = await import(pathToFileURL(resolve(connector)).href).catch(() => null);
+  return typeof (mod?.default ?? mod)?.files === 'function';
 }
 
 async function connectorName(connector) {
