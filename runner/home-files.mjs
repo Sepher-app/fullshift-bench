@@ -9,6 +9,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 export function homeFiles(connector, env, home) {
   if (typeof connector?.files !== 'function') return [];
   const given = connector.files(env) ?? {};
+  if (typeof given !== 'object' || Array.isArray(given)) {
+    throw new Error('The files of a connector must be an object from path to text, not a list.');
+  }
   const out = [];
   for (const [path, text] of Object.entries(given)) {
     if (typeof path !== 'string' || path === '' || isAbsolute(path) || win32.isAbsolute(path) || posix.isAbsolute(path)) {
