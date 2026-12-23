@@ -83,6 +83,7 @@ export function scoreRound(runs, { rates = RATES, draws = 2000, seed = 1 } = {})
         costPerPoint: sum.points ? sum.cost / sum.points : null,
         medianMinutes: median(done.map((r) => r.minutes)),
         minutes: own.reduce((n, r) => n + r.minutes, 0),
+        handSteps: own.reduce((n, r) => n + r.asks, 0),
       }
     })
     // more finished work is always higher; only the same share is ordered by cost

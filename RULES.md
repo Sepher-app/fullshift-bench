@@ -34,7 +34,7 @@ Three parts, added:
 
 - **Model money:** every token, failed tries and side calls too, at the model maker's list price. A run paid by a subscription is priced the same way and marked "plan".
 - **Waiting:** hours from start to end, at $5 an hour.
-- **Attention:** a question to the person is answered "Use your best judgment and continue" and costs 3 minutes at $60 an hour.
+- **Hand steps:** each time a tool stops and needs a person is one hand step. They are counted and shown on their own, next to the work finished and the cost of a point. A question to the person is answered "Use your best judgment and continue" and costs 3 minutes at $60 an hour.
 
 The page lets a reader change both rates. That changes the cost, not the score.
 

@@ -113,12 +113,13 @@ function drawTable(round, rows) {
       el('td', { title: shared(row) ? 'Shared place' : '' }, `${shared(row) ? '=' : ''}${row.place}`),
       el('td', { className: 'l' }, row.tool),
       el('td', { className: 'main' }, percent(row.score)),
+      el('td', { className: 'main' }, row.costPerPoint === null ? 'none' : usd(row.costPerPoint)),
+      el('td', { className: 'main' }, String(row.handSteps)),
       ...sizes.map(([s]) => count((r) => r.size === s)),
-      el('td', {}, row.costPerPoint === null ? 'none' : usd(row.costPerPoint)),
       el('td', {}, row.medianMinutes === null ? 'none' : time(row.medianMinutes)),
       ...kinds.map((kind) => count((r) => r.kind === kind)))
   })
-  $('table').replaceChildren(headRow(['Place', 'Tool', 'Work finished', ...sizes.map(([, name]) => name), 'Cost of a point', 'Usual time', ...kinds], [1]), el('tbody', {}, ...body))
+  $('table').replaceChildren(headRow(['Place', 'Tool', 'Work finished', 'Cost of a point', 'Hand steps', ...sizes.map(([, name]) => name), 'Usual time', ...kinds], [1]), el('tbody', {}, ...body))
 }
 
 function drawPair(round, rates) {

@@ -29,6 +29,10 @@ test('the prices of a reader change the cost and never a score', () => {
   assert.deepEqual(scores({ waiting: 0, person: 0 }), scores({ waiting: 60, person: 200 }))
 })
 
+test('hand steps are counted over every run, finished or not', () => {
+  assert.equal(scoreRound([run('a', 'j', true, { asks: 2 }), run('a', 'k', false, { asks: 1 })])[0].handSteps, 3)
+})
+
 test('sizes are worth 1, 3 and 8 points', () => {
   assert.equal(totals(['S', 'M', 'L'].map((size) => run('a', size, true, { size }))).points, 12)
 })
