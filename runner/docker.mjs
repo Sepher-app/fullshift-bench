@@ -3,6 +3,7 @@
 // a variable is passed as `--env NAME` and its value travels in the docker program's
 // own environment.
 import { startProgram, endTree } from './process.mjs';
+import { wallOptions, WALL_FIELDS } from './walls.mjs';
 
 const RUN_ID = /^[a-z0-9][a-z0-9-]{7,62}$/;
 
@@ -147,14 +148,21 @@ export async function createNetwork({ runId, name, internal, isolated, env }) {
   await must(args, { env });
 }
 
-export async function startContainer({ runId, name, image, networks = [], env: vars = {}, mounts = [], workdir, command = [], addHosts = [], cpus, memory, user, capAdd = [], pidsLimit = DEFAULT_PIDS_LIMIT, dockerEnv }) {
+/** The arguments of `docker create`, pure. The wall settings come from walls.mjs by the container's name only. */
+export function createArgs(options) {
+  for (const field of WALL_FIELDS) {
+    if (field in options) throw new Error(`The option ${field} is not allowed: the walls are set in one place, by the container's name`);
+  }
+  const { runId, name, image, networks = [], env: vars = {}, mounts = [], workdir, command = [], addHosts = [], cpus, memory, user, capAdd = [], pidsLimit = DEFAULT_PIDS_LIMIT } = options;
   const n = names(runId);
   if (!name.includes(runId)) throw new Error('Name must hold the run id');
   const args = ['create', '--label', n.label, '--name', name];
   // no powers but the ones asked for, none gained later, and a limit on programs
   args.push('--cap-drop', 'ALL');
   for (const cap of capAdd) args.push('--cap-add', cap);
-  args.push('--security-opt', 'no-new-privileges', '--pids-limit', String(pidsLimit));
+  args.push('--security-opt', 'no-new-privileges');
+  for (const opt of wallOptions(runId, name)) args.push('--security-opt', opt);
+  args.push('--pids-limit', String(pidsLimit));
   if (user) args.push('--user', user);
   if (networks.length) args.push('--network', networks[0]);
   for (const h of addHosts) args.push('--add-host', h);
@@ -166,6 +174,12 @@ export async function startContainer({ runId, name, image, networks = [], env: v
   if (workdir) args.push('--workdir', workdir);
   for (const key of Object.keys(vars)) args.push('--env', key);
   args.push(image, ...command);
+  return args;
+}
+
+export async function startContainer(options) {
+  const { runId, name, env: vars = {}, networks = [], dockerEnv } = options;
+  const args = createArgs(options);
   await must(args, { env: dockerEnv, vars });
   for (const net of networks.slice(1)) await must(['network', 'connect', net, name], { env: dockerEnv });
   await must(['start', name], { env: dockerEnv });
