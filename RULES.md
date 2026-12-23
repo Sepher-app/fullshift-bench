@@ -32,7 +32,7 @@ Two things the grader cannot rule out, so they are said here:
 
 Three parts, added:
 
-- **Model money:** every token, failed tries and side calls too, at the model maker's list price. A run paid by a subscription is priced the same way and marked "plan".
+- **Model money:** every token, failed tries and side calls too, at the model maker's list price. A run paid by a subscription is priced the same way and marked "plan", so how we pay changes no tool's cost. Only tools that start the unchanged Claude Code run on a Claude plan. Tools that call the model themselves run on an API key.
 - **Waiting:** hours from start to end, at $5 an hour.
 - **Hand steps:** each time a tool stops and needs a person is one hand step. They are counted and shown on their own, next to the work finished and the cost of a point. A question to the person is answered "Use your best judgment and continue" and costs 3 minutes at $60 an hour.
 
@@ -47,6 +47,16 @@ A run broken by the model maker (no connection, a refused request for too much u
 The share of the work that came back finished, 0 to 100%. More finished work is always higher, whatever it cost: a cheap tool that finishes little can not win. The cost never changes a score. It is shown beside it as the cost of one point, with the unfinished runs counted in, and decides the order only between tools with the same share. Finished jobs are also shown for each size.
 
 Each score has a 95% interval, made by drawing the jobs again 2,000 times. Tools are listed by score. A new place starts only where the first tool of the place above is clearly better: the interval of their difference on the same jobs leaves out zero. Otherwise they share the place.
+
+## Rounds add up
+
+Eight jobs are too few to tell a real gap from luck. By our own simulation, 40 jobs, twice each, show a gap of 20 points in about 7 of 10 cases, and in more than 8 of 10 when most jobs are of size M. A gap of 10 points needs hundreds of jobs.
+
+- Rounds with the same model add up to one ranking until it holds 40 jobs. That number is set before the first round and is not changed by how the results look.
+- Until then the page says "early result" and how many jobs are in.
+- A tool keeps one version and one setting for all of these rounds. A tool with a new version starts again at zero, on its own line.
+- Only tools that ran every job are ranked together.
+- No job is used twice. Most jobs are of size M, so no single big one decides the score.
 
 ## Runs at home
 
