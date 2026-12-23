@@ -135,3 +135,13 @@ test('Pi gets models.json with the meter address and no other secret; its packag
   assert.equal(c.packages.length, 1);
   assert.match(c.packages[0], /^@earendil-works\/pi-coding-agent@\d+\.\d+\.\d+$/);
 });
+
+test('Pi lines about a prompt that are not a refusal do not end the run', async () => {
+  const c = await loadConnector();
+  const r = c.start({ request: 'x', env: {} });
+  const line = (o) => JSON.stringify(o);
+  assert.deepEqual(r.read(line({ type: 'response', command: 'prompt', success: false })), { crashed: true });
+  assert.equal(r.read(line({ type: 'response', command: 'prompt', success: true })), null);
+  assert.equal(r.read(line({ type: 'other', command: 'prompt', success: false })), null);
+  assert.equal(r.read(line({ type: 'response', command: 'abort', success: false })), null);
+});
