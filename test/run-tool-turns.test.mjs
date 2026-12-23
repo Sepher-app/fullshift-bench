@@ -101,6 +101,13 @@ test('the time limit counts across both starts, not afresh for the second', asyn
   assert.ok(took < 4600, `took ${took} ms, the limit is 3000 ms in all`);
 });
 
+test('a first start that asks and then exits 1 is not started again', async () => {
+  const { r, dir } = await run({ first: ['ask-exit1'] });
+  assert.equal(r.ended, 'crashed');
+  assert.equal(r.exitCode, 1);
+  assert.equal(fs.existsSync(path.join(dir, 'turn-answer.json')), false);
+});
+
 test('a second start that exits 1 ends the run as crashed with that exit code', async () => {
   const { r } = await run({ first: ['ask'], second: ['exit1'] });
   assert.equal(r.ended, 'crashed');
