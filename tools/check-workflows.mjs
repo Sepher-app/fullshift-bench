@@ -180,6 +180,17 @@ export function checkRoundWorkflow(text) {
       const parallel = text.match(/^\s*max-parallel\s*:\s*(\d+)/m);
       if (!parallel || Number(parallel[1]) > 6) problems.push(`${f}: job "run" must have max-parallel of at most 6.`);
     }
+    // the key and the plan token: a value only in the run job, gated by really; the plan job may only test them
+    for (const secret of ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN']) {
+      const gated = new RegExp(`^\\s*${secret}\\s*:\\s*\\$\\{\\{\\s*inputs\\.really\\s*==\\s*'run'\\s*&&\\s*secrets\\.${secret}\\s*\\|\\|\\s*''\\s*\\}\\}\\s*$`);
+      const tested = new RegExp(`^\\s*[A-Z_]+\\s*:\\s*\\$\\{\\{\\s*secrets\\.${secret}\\s*!=\\s*''\\s*&&\\s*'yes'\\s*\\|\\|\\s*'no'\\s*\\}\\}\\s*$`);
+      for (const raw of job.lines) {
+        const line = stripComment(raw);
+        if (!line.includes(`secrets.${secret}`)) continue;
+        const ok = (job.name === 'run' && gated.test(line)) || (job.name === 'plan' && tested.test(line));
+        if (!ok) problems.push(`${f}: job "${job.name}" uses the secret ${secret} in a way that is not allowed (only the run job, as an env value gated by inputs.really == 'run'; the plan job may only test it for yes or no).`);
+      }
+    }
     for (const script of runScripts(job.lines)) {
       if (script.includes('${{')) problems.push(`${f}: job "${job.name}" puts a \${{ }} value into a shell line; pass it through env: instead.`);
     }
