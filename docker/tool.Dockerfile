@@ -6,5 +6,8 @@ RUN useradd --create-home --shell /bin/sh fullshift \
  && mkdir -p /work && chown fullshift /work
 ARG PACKAGES=""
 RUN if [ -n "$PACKAGES" ]; then npm install -g --no-fund --no-audit $PACKAGES; fi
+ARG DOWNLOADS=""
+COPY docker/fetch.mjs /fullshift-build/fetch.mjs
+RUN if [ -n "$DOWNLOADS" ]; then node /fullshift-build/fetch.mjs; fi
 USER fullshift
 WORKDIR /work
