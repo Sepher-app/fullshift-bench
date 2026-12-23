@@ -18,8 +18,8 @@ function listen(server, host) {
   });
 }
 
-export async function startGate({ upstream, key, prices, moneyStopUsd, hosts = [], listenHost = '127.0.0.1' }) {
-  const meter = key ? await startCostMeter({ upstream, key, prices, moneyStopUsd }) : null;
+export async function startGate({ upstream, key, pay = 'key', prices, moneyStopUsd, hosts = [], listenHost = '127.0.0.1' }) {
+  const meter = key ? await startCostMeter({ upstream, key, pay, prices, moneyStopUsd }) : null;
   const allowedHosts = new Set([...REGISTRY_HOSTS, ...hosts.map(normalizeHost)]);
   const asked = new Map();
   const sockets = new Set();
@@ -152,6 +152,7 @@ async function main() {
   const gate = await startGate({
     upstream: env.FULLSHIFT_UPSTREAM,
     key,
+    pay: env.FULLSHIFT_PAY === 'plan' ? 'plan' : 'key',
     prices: key ? loadPrices() : {},
     moneyStopUsd: Number.isFinite(moneyStopUsd) ? moneyStopUsd : Infinity,
     hosts: (env.FULLSHIFT_HOSTS ?? '').split(',').map((h) => h.trim()).filter(Boolean),

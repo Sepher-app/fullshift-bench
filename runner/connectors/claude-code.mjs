@@ -6,6 +6,7 @@ const userLine = (text) =>
 
 export default {
   name: 'claude-code',
+  pays: 'plan', // plan only for a tool that starts the unchanged Claude Code
   packages: ['@anthropic-ai/claude-code@2.1.357'],
   start({ request }) {
     // the last assistant text of the current turn, kept for this run only

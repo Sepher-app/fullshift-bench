@@ -13,7 +13,7 @@ export { names };
 
 function hostEnv() {
   const env = {};
-  for (const [k, v] of Object.entries(process.env)) if (!/^(FULLSHIFT_|ANTHROPIC_)/i.test(k)) env[k] = v;
+  for (const [k, v] of Object.entries(process.env)) if (!/^(FULLSHIFT_|ANTHROPIC_|CLAUDE_CODE_)/i.test(k)) env[k] = v;
   return env;
 }
 
@@ -72,6 +72,7 @@ export function createPretendDocker() {
     const gate = await startGate({
       upstream: env.FULLSHIFT_UPSTREAM,
       key: env.FULLSHIFT_KEY || undefined,
+      pay: env.FULLSHIFT_PAY,
       prices: env.FULLSHIFT_KEY ? loadPrices() : {},
       moneyStopUsd: Number.isFinite(moneyStopUsd) ? moneyStopUsd : Infinity,
       hosts: (env.FULLSHIFT_HOSTS ?? '').split(',').map((h) => h.trim()).filter(Boolean),
