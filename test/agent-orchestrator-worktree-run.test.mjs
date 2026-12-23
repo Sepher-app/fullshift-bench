@@ -89,6 +89,8 @@ test('a branch that cannot move forward is crashed with why and the job folder s
   assert.equal(code, 1);
   assert.equal(events.at(-1).type, 'crashed');
   assert.equal(typeof events.at(-1).why, 'string');
+  assert.match(events.at(-1).why, /cannot be moved forward/);
+  assert.doesNotMatch(events.at(-1).why, /NaN/, 'the git output was lost from the reason');
   assert.ok(!events.some((e) => e.type === 'finished'));
   assert.equal(gitIn(repo, 'log', '-1', '--format=%s'), 'job folder moves apart');
   assert.equal(read(repo, 'a.txt'), 'original\n');

@@ -33,6 +33,8 @@ test('status -z becomes copies and deletes', () => {
     ['changed, new and deleted', z(' M a.txt', '?? new.txt', ' D gone.txt'), { copies: ['a.txt', 'new.txt'], deletes: ['gone.txt'] }],
     ['staged ones the same', z('M  a.txt', 'A  b.txt', 'D  c.txt'), { copies: ['a.txt', 'b.txt'], deletes: ['c.txt'] }],
     ['a rename is a delete and a new file', z('R  to.txt', 'from.txt'), { copies: ['to.txt'], deletes: ['from.txt'] }],
+    ['a copy deletes nothing', z('C  to.txt', 'from.txt'), { copies: ['to.txt'], deletes: [] }],
+    ['a rename without its old name deletes nothing', z('R  to.txt'), { copies: ['to.txt'], deletes: [] }],
     ['a path with spaces and folders', z('?? dir/my file.txt'), { copies: ['dir/my file.txt'], deletes: [] }],
   ];
   for (const [name, text, want] of rows) assert.deepEqual(readStatus(text), want, name);
