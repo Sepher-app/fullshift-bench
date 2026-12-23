@@ -48,6 +48,8 @@ export default {
           lastText = textOf(m.message);
           return null;
         }
+        // A refused prompt is answered at once and no agent_settled follows.
+        if (m.type === 'response' && m.command === 'prompt' && m.success === false) return { crashed: true };
         if (m.type === 'auto_retry_end' && m.success === false) {
           failed = true;
           return null;

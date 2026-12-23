@@ -14,6 +14,8 @@ export default {
       program: 'claude',
       args: ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--dangerously-skip-permissions'],
       input: userLine(request),
+      // the version of the image is the version of the whole run
+      env: { DISABLE_AUTOUPDATER: '1' },
       read(line) {
         let m;
         try {
