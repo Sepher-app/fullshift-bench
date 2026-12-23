@@ -16,6 +16,7 @@ Cost is an estimate: tokens at list price, paid by a Claude plan. A failed try i
 | 7b, second part. Rounds on a Claude plan | 23 Dec 2026 | 0.5.3 | about 25 min | $3.36 | 0 | 0 | 56e15a3 |
 | 7c. Rounds that add up | 23 Dec 2026 | 0.5.3 | about 20 min | $2.82 | 2 | 0 | f61f7e2 |
 | 7, third part. T3 Code and Agent Orchestrator | 23 Dec 2026 | 0.5.3 | about 1 h 20 min | $7.44 | 9 | 5 | 900c5f3 |
+| 9, first part. The guide of the home command | 24 Dec 2026 | 0.5.3 | about 1 h | $4.36 | 3 | 0 | f3532f2 |
 
 ## Notes
 
@@ -67,3 +68,13 @@ One test failed once on Windows on GitHub: a stand-in that had finished was reco
 - On Windows and on a Mac the same folder can have two names, and the job's own folder was taken for the tool's copy of it. Sepher took a task out because the full tests failed, and it was right.
 
 Agent Orchestrator works in a copy of the project, so its driver brings the work back into the job's folder. It is paid by the key and not by a plan, because it does not start the unchanged Claude Code.
+
+**Goal 9, first part.** The command people run at home; it is not published. The hand steps were one extra task and two answers about its own new tests. Reading the code before it landed found six faults, all fixed in that extra task. The three about money: Ctrl+C would not have stopped a paid run, the price shown left out the reviewer, and a key found on the computer would have been used without asking.
+
+Sepher landed it by itself, and running the real command in a real terminal on GitHub afterwards found three more:
+
+- It did not start at all on Linux or on a Mac: ten files had got an invisible character at their very start. On Windows it started, and every test passed.
+- Each question was wiped from the screen the moment it was printed.
+- Ctrl+C is heard while the box is being built, but the building goes on to its end first.
+
+What was right in the same runs: Ctrl+C ended a run in 0.4 seconds with no container, network or key left behind, and a run whose tool could not reach a model said so and opened its page.
