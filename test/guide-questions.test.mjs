@@ -100,6 +100,14 @@ test('an unusable tool, model or money answer is asked again', async () => {
   assert.equal(t.asked.length, 10);
 });
 
+test('the tool list is numbered from 1 and says which tools can run on a plan', async () => {
+  const t = await setup({ answers: ['', '', '', '', '', 'no'], env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } });
+  await guide(t.options);
+  assert.ok(t.said.some((l) => /^\s*1\. Claude Code \(can run on a Claude plan\)$/.test(l)), text(t.said));
+  assert.ok(t.said.some((l) => /^\s*2\. .*\(needs an API key\)$/.test(l)) || t.said.some((l) => /^\s*2\. .*\(can run on a Claude plan\)$/.test(l)));
+  assert.ok(!t.said.some((l) => /^\s*0\. /.test(l)), 'no entry is numbered 0');
+});
+
 test('a tool that cannot run on a plan is paid by key with no pay question', async () => {
   const t = await setup({ answers: ['pi', '', '', '', 'yes'], env: { ANTHROPIC_API_KEY: KEY } });
   const code = await guide(t.options);
