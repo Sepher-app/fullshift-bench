@@ -141,12 +141,33 @@ function readJson(file) {
   }
 }
 
+/** How a connector's tool may be paid: 'plan' only when its file says so, else 'key'. */
+export async function paysOf(connectorFile) {
+  try {
+    const mod = await import(pathToFileURL(resolve(connectorFile)).href);
+    return (mod.default ?? mod)?.pays === 'plan' ? 'plan' : 'key';
+  } catch {
+    return 'key';
+  }
+}
+
+// Refused before any folder, network or container is made.
+async function refuseBadPay({ pay, planToken, connector }) {
+  if (pay !== 'plan') return;
+  if (!planToken) throw new Error('A run paid by a plan needs a plan token (CLAUDE_CODE_OAUTH_TOKEN, from claude setup-token).');
+  if ((await paysOf(connector)) !== 'plan') {
+    throw new Error(`The connector ${await connectorName(connector)} cannot run on a plan: only a connector that starts the unchanged Claude Code may run on a plan.`);
+  }
+}
+
 /** The tool part of a run: the box, the tool in it with its stops, and everything taken away. */
 export async function runBox({
   job: jobFolder,
   connector,
   moneyStopUsd,
   key,
+  pay = 'key',
+  planToken,
   upstream = 'https://api.anthropic.com',
   model,
   outDir,
@@ -159,6 +180,8 @@ export async function runBox({
   memory,
   setupLimitMs = SETUP_LIMIT_MS,
 }) {
+  await refuseBadPay({ pay, planToken, connector });
+  const onPlan = pay === 'plan';
   const job = readJob(jobFolder);
   const stops = STOPS[job.size];
   const moneyStop = lowered(moneyStopUsd, stops.usd);
@@ -222,7 +245,8 @@ export async function runBox({
       networks: [n.inner, n.outer],
       env: {
         FULLSHIFT_UPSTREAM: upstream,
-        FULLSHIFT_KEY: key,
+        FULLSHIFT_KEY: onPlan ? planToken : key,
+        FULLSHIFT_PAY: onPlan ? 'plan' : 'key',
         FULLSHIFT_MONEY_STOP_USD: String(moneyStop),
         FULLSHIFT_HOSTS: job.hosts.join(','),
         FULLSHIFT_RECORD: '/fullshift/record/gate.json',
@@ -255,6 +279,8 @@ export async function runBox({
     const gateAddress = await docker.addressOf({ name: n.gate, network: n.inner });
     const proxy = `http://${gateAddress}:${ready.proxyPort}`;
 
+    // the run's made-up token: a plan token name on a plan, the key name on a key
+    const madeUp = onPlan ? { CLAUDE_CODE_OAUTH_TOKEN: ready.token } : { ANTHROPIC_API_KEY: ready.token };
     // the tool's container: only the inner network, only its own folder and the files it needs
     const runnerMounts = ['tool-box.mjs', 'run-tool.mjs', 'process.mjs', 'home-files.mjs'].map((file) => ({
       source: join(runnerFolder, file),
@@ -268,7 +294,7 @@ export async function runBox({
       networks: [n.inner],
       env: {
         ANTHROPIC_BASE_URL: `http://${gateAddress}:${ready.meterPort}`,
-        ANTHROPIC_API_KEY: ready.token,
+        ...madeUp,
         ...proxyEnv(proxy, gateAddress),
         ...(model ? { ANTHROPIC_MODEL: model } : {}),
       },
@@ -308,7 +334,7 @@ export async function runBox({
         command: ['node', '/fullshift/runner/home-files.mjs', '/fullshift/connector.mjs'],
         env: {
           ANTHROPIC_BASE_URL: `http://${gateAddress}:${ready.meterPort}`,
-          ANTHROPIC_API_KEY: ready.token,
+          ...madeUp,
         },
         workdir: '/work',
         user: 'fullshift',
@@ -466,7 +492,13 @@ async function gradedRun(options, secondTry) {
   const { job: jobFolder, connector, key, model, outDir, workDir, docker = realDocker, signal, images = DEFAULT_IMAGES, reviewer, n = 1, gradeLimitMs } = options;
   const box = await runBox(options);
   const spec = readJob(jobFolder);
-  const scrub = (text) => (key ? String(text).split(key).join('[key]') : String(text));
+  const { pay = 'key', planToken } = options;
+  const scrub = (text) => {
+    let out = String(text);
+    if (key) out = out.split(key).join('[key]');
+    if (planToken) out = out.split(planToken).join('[key]');
+    return out;
+  };
   const nameOfPoint = (point) => NAMES[point];
 
   let points;
@@ -489,15 +521,21 @@ async function gradedRun(options, secondTry) {
 
   const finished = box.ended === 'finished' && points.every((p) => p.passed);
   let why = null;
+  const meter = box.gate.meter;
+  const planLimit = !finished && box.ended !== 'aborted' ? (meter?.planLimit ?? null) : null;
   if (!finished) {
     const failed = points.find((p) => !p.passed);
     why = box.ended === 'finished'
       ? `Point ${failed.point} (${failed.name}) did not pass: ${failed.reason}`
       : (WHY_NOT_FINISHED[box.ended] ?? `The tool ended with ${box.ended}.`);
+    if (planLimit) {
+      why = planLimit.opensAt
+        ? `The plan reached its limit and opens again at ${planLimit.opensAt}. This is not the tool's failure, so the run is not scored.`
+        : 'The plan reached its limit. This is not the tool\'s failure, so the run is not scored.';
+    }
   }
-  const meter = box.gate.meter;
   const failures = Object.values(meter?.makerFailures ?? {}).reduce((a, b) => a + b, 0);
-  const broken = !finished && failures > 0 && box.ended !== 'aborted';
+  const broken = !finished && !planLimit && failures > 0 && box.ended !== 'aborted';
   const machine = box.machine;
   const missing = box.ended === 'not found';
   const record = {
@@ -519,9 +557,10 @@ async function gradedRun(options, secondTry) {
     hosts: box.gate.hosts ?? [],
     machine,
     runId: box.runId,
-    scored: missing ? false : secondTry || !broken,
+    scored: missing || planLimit ? false : secondTry || !broken,
     needsPerson,
-    ...(missing ? { brokenBy: 'missing tool' } : broken && !secondTry ? { brokenBy: 'model maker' } : {}),
+    paidBy: pay === 'plan' ? 'plan' : 'key',
+    ...(missing ? { brokenBy: 'missing tool' } : planLimit ? { brokenBy: 'plan limit', planOpensAt: planLimit.opensAt ?? null } : broken && !secondTry ? { brokenBy: 'model maker' } : {}),
   };
 
   mkdirSync(outDir, { recursive: true });
