@@ -316,3 +316,18 @@ test('the grader points come back in order, and a points line that cannot be use
     assert.match(result.why, why);
   }
 });
+
+test('a run stopped by the money limit does not make the tool files readable', { timeout: 120000 }, async () => {
+  const m = await maker();
+  const docker = createPretendDocker();
+  const asked = [];
+  const { execToEnd } = docker;
+  docker.execToEnd = (o) => {
+    if (o.user === 'fullshift') asked.push(o.command);
+    return execToEnd(o);
+  };
+  const run = start('spend', { docker, upstream: m.url, moneyStopUsd: 0.01 });
+  const result = await run.promise();
+  assert.equal(result.ended, 'money stop');
+  assert.deepEqual(asked, []);
+});
