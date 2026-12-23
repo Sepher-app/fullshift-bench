@@ -13,6 +13,8 @@ Cost is an estimate: tokens at list price, paid by a Claude plan. A failed try i
 | 7, second part. OpenCode and Cline | 23 Dec 2026 | 0.5.3 | 73 min | $2.67 | 6 | 2 | 13d8c89 |
 | 7b. One run on a Claude plan | 23 Dec 2026 | 0.5.3 | about 1 h 40 min | $3.35 | 7 | 3 | fcc22fa |
 | 6. A round | 23 Dec 2026 | 0.5.3 | about 5.5 h | $6.99 | 10 | 5 | 312c7d4 |
+| 7b, second part. Rounds on a Claude plan | 23 Dec 2026 | 0.5.3 | about 25 min | $3.36 | 0 | 0 | 56e15a3 |
+| 7c. Rounds that add up | 23 Dec 2026 | 0.5.3 | about 20 min | $2.82 | 2 | 0 | f61f7e2 |
 
 ## Notes
 
@@ -46,3 +48,11 @@ Sepher's engine also stopped by itself several times and was started again by th
 - As first built, no real round could have started: it added up the highest cost of every run, about $1,000 for a small round. A round can now set lower money stops, the same for every tool.
 - Files uploaded by a public project can be downloaded by anyone. A real round now uploads only encrypted files.
 - A test that starts programs cannot end them inside Sepher's own container on Windows, so it hung for 20 minutes. Run outside it, the test found a real fault: the round did not say why a tool was missing.
+
+**A first round on GitHub, with stand-ins.** After goal 6 landed, the round `stand-in` was started by hand on GitHub: four runs on four machines, collected into one file marked as an example. No real tool, model or key was in it.
+
+**Goal 7b, second part.** The first goal with no hand step. A run paid by a plan does not count against the round's limit, only its reviewer does.
+
+**Goal 7c.** The hand steps were one yes to make an existing test stricter and one extra task. Reading the code before it landed found that two matching rounds were always refused: the money stops are three numbers in an object, and the code compared the objects and not the numbers. The tests had used one plain number, so they passed. The new test makes real round files and adds them with the real command.
+
+One test failed once on Windows on GitHub: a stand-in that had finished was recorded as crashed. The likely cause, not proven, is that our code on Windows also ended the number of a program that was already gone, and Windows had given that number to another program. It no longer does that, and the test now says why if it fails again.
