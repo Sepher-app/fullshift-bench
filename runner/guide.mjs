@@ -1,10 +1,10 @@
-// The guide: what `fullshift` with no arguments does in a terminal. Everything it touches is given
+﻿// The guide: what `fullshift` with no arguments does in a terminal. Everything it touches is given
 // to it as functions, so it can be tested with no terminal, no Docker and no child program.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readJob } from './job.mjs';
-import { MONEY_STOP_USD } from './round.mjs';
+import { MONEY_STOP_USD, reviewerMaxUsd } from './round.mjs';
 import { homeRound, serveResults } from './results-page.mjs';
 import { paysOf, timeStopOf } from './run-once.mjs';
 
@@ -12,6 +12,7 @@ const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const HOUR_MS = 3600000;
 const DEFAULT_TOOL = 'claude-code';
 const DEFAULT_MODEL = 'claude-sonnet-5-6';
+const DEFAULT_REVIEW_MODEL = 'claude-opus-5-6';
 
 const TOOL_NAMES = {
   'claude-code': 'Claude Code',
@@ -107,11 +108,38 @@ async function askUntil(ask, say, question, pick) {
 }
 const no = (why) => `\u0000${why}`;
 
+// The guide ends with a plain line and a code: used for a stop, closed input, a failed run.
+class Stop extends Error {
+  constructor(message, code) {
+    super(message);
+    this.code = code;
+  }
+}
+
+const SECRET_TRIES = 3;
+
 async function askSecret(askHidden, question) {
-  for (;;) {
-    const answer = String(await askHidden(question)).trim();
+  for (let i = 0; i < SECRET_TRIES; i++) {
+    const answer = (await askHidden(question)).trim();
     if (answer) return answer;
   }
+  throw new Stop('Nothing was typed three times, so nothing was started.', 1);
+}
+
+/**
+ * Ctrl+C reaches the guide in two ways: the signal of the process, and, in a terminal that is in raw
+ * mode, only the event SIGINT of the readline interface. This listens to both and gives back a function
+ * that stops listening.
+ */
+export function listenForInterrupt({ readline, proc = process } = {}) {
+  return (handler) => {
+    proc.on('SIGINT', handler);
+    readline?.on('SIGINT', handler);
+    return () => {
+      proc.off('SIGINT', handler);
+      readline?.off('SIGINT', handler);
+    };
+  };
 }
 
 function hoursText(ms) {
@@ -119,17 +147,68 @@ function hoursText(ms) {
   return `${h} ${h === 1 ? 'hour' : 'hours'}`;
 }
 
-/** Runs the guide and resolves to an exit code. */
+/** Runs the guide and resolves to an exit code. Ctrl+C is heard from the first question to the end. */
 export async function guide(options) {
+  const { say, interrupts = listenForInterrupt() } = options;
+  const ctx = {
+    phase: 'ask',
+    interrupted: false,
+    controller: new AbortController(),
+    secrets: [],
+  };
+  let cancel;
+  const cancelled = new Promise((res) => { cancel = res; });
+  const hide = (text) => {
+    let out = String(text);
+    for (const secret of ctx.secrets) if (secret) out = out.split(secret).join('[secret]');
+    return out;
+  };
+  const stopLine = () => (ctx.phase === 'page'
+    ? 'Stopped. The page is closed. The result was not sent to anyone.'
+    : 'Stopped. Nothing was started and nothing was sent to anyone.');
+  const listen = (fn) => async (text) => {
+    const answer = await Promise.race([fn(text), cancelled]);
+    if (ctx.interrupted) throw new Stop(stopLine(), 130);
+    if (typeof answer !== 'string') throw new Stop('The input ended before the questions were answered, so nothing was started.', 1);
+    return answer;
+  };
+  const dispose = interrupts(() => {
+    if (ctx.phase === 'run') {
+      if (ctx.controller.signal.aborted) return;
+      say('Stopping the run now. Its containers and networks are being taken away.');
+      ctx.controller.abort();
+      return;
+    }
+    ctx.interrupted = true;
+    cancel();
+  });
+  try {
+    return await guideBody({
+      ...options,
+      ask: listen(options.ask),
+      askHidden: listen(options.askHidden),
+    }, ctx, hide);
+  } catch (e) {
+    if (e instanceof Stop) {
+      say(e.message);
+      return e.code;
+    }
+    throw e;
+  } finally {
+    if (typeof dispose === 'function') dispose();
+  }
+}
+
+async function guideBody(options, ctx, hide) {
   const {
     ask, askHidden, say, docker, runOnce, openPage,
     env = {},
     now = Date.now,
     everyMs = 60000,
-    interrupts = (handler) => process.once('SIGINT', handler),
     nodeVersion = process.versions.node,
     root = packageRoot,
     outDir = resolve('fullshift-results'),
+    reviewModel = DEFAULT_REVIEW_MODEL,
   } = options;
 
   // ONE: checks
@@ -223,35 +302,50 @@ export async function guide(options) {
       say('A plan needs a plan token. Running `claude setup-token` makes one. It is kept in memory only and never saved.');
       planToken = await askSecret(askHidden, 'Plan token (nothing is shown while you type): ');
     }
+    ctx.secrets.push(planToken);
+    // The reviewer is paid by a key. A key found in the environment is not used without asking.
+    if (key) {
+      const use = await askUntil(ask, say, 'ANTHROPIC_API_KEY is set. May the reviewer use it, and so be paid by it? (yes/no) [no]: ', (a) => {
+        const lower = a.toLowerCase();
+        if (lower === '' || lower === 'no' || lower === 'n') return false;
+        if (lower === 'yes' || lower === 'y') return true;
+        return no('Type yes or no.');
+      });
+      if (!use) key = undefined;
+    }
   } else if (!key) {
     key = await askSecret(askHidden, 'API key (nothing is shown while you type): ');
   }
+  ctx.secrets.push(key);
 
   // FIVE: the summary
+  const reviewerUsd = reviewerMaxUsd({ reviewModel }, job.job);
+  const dollars = (n) => `$${n.toFixed(2)}`;
   say('This is what will run:');
   say(`  Tool: ${tool.name}`);
   say(`  Job: ${job.name}`);
   say(`  Model: ${model}`);
   say(`  Paid by: ${pay === 'plan' ? 'your Claude plan' : 'an API key'}`);
-  say(`  Most it can cost: $${moneyStopUsd}`);
+  say(`  Most the tool may use: $${moneyStopUsd}, paid by ${pay === 'plan' ? 'your Claude plan' : 'your API key'}. A request already on its way when the stop is reached still finishes, so the tool can go a little over its stop.`);
+  if (key) {
+    say(`  Most the reviewer may use: ${dollars(reviewerUsd)}, with the model ${reviewModel}, paid by your API key.`);
+    say(`  The most that can go on your API key: ${dollars((pay === 'key' ? moneyStopUsd : 0) + reviewerUsd)}.`);
+  } else {
+    say('  Nobody will review the change: the reviewer is paid by an API key and none is used. The result cannot be counted as finished.');
+  }
   say(`  Time limit: ${hoursText(timeStopOf(size))}`);
   say(`  The result goes to: ${outDir}`);
-  if (pay === 'plan' && !key) {
-    say('  Nobody will review the change: the reviewer is paid by an API key and there is none. The result cannot be counted as finished.');
-  }
   say('  The tool sees only the job and never your files.');
-  say('  Nothing is sent to anyone but the model maker and the package servers of the job.');
+  say('  To build the box, Docker, npm, Debian and the download pages of the tools are reached.');
+  say('  While the run goes, nothing is sent to anyone but the model maker and the package servers of the job.');
   const start = (await ask('Start? (yes/no) [no]: ')).trim().toLowerCase();
   if (start !== 'yes' && start !== 'y') {
     say('Nothing was started.');
     return 0;
   }
 
-  const controller = new AbortController();
-  interrupts(() => {
-    say('Stopping the run now. Its containers and networks are being taken away.');
-    controller.abort();
-  });
+  const controller = ctx.controller;
+  ctx.phase = 'run';
   const began = now();
   let usd;
   const timer = setInterval(() => {
@@ -275,13 +369,22 @@ export async function guide(options) {
         if (typeof p?.usd === 'number') usd = p.usd;
       },
     });
+  } catch (e) {
+    if (controller.signal.aborted) {
+      say('The run was stopped. Its containers and networks are gone. The result was not sent to anyone.');
+      return 130;
+    }
+    const line = hide(String(e?.message ?? e)).split('\n')[0].trim();
+    say(`The run failed: ${line}${/[.!?]$/.test(line) ? '' : '.'} The result was not sent to anyone.`);
+    return 1;
   } finally {
     clearInterval(timer);
   }
   if (controller.signal.aborted) {
-    say('The run was stopped. Nothing was sent.');
+    say('The run was stopped. Its containers and networks are gone. The result was not sent to anyone.');
     return 130;
   }
+  ctx.phase = 'page';
 
   // SEVEN: the round file, and the page
   const { record } = result;
@@ -306,6 +409,6 @@ export async function guide(options) {
     await page.close();
   }
   // EIGHT
-  say('Results can be sent later. Nothing was sent to anyone.');
+  say('Results can be sent later. The result was not sent to anyone.');
   return 0;
 }

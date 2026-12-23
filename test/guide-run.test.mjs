@@ -123,7 +123,7 @@ test('at the end the round file is one early, not verified home run and the page
   assert.equal(entersAsked, 1);
   await assert.rejects(fetch(url), 'the server is closed after Enter');
   assert.match(t.said.join('\n'), /sent later/i);
-  assert.match(t.said.join('\n'), /nothing was sent/i);
+  assert.match(t.said.join('\n'), /result was not sent to anyone/i);
 });
 
 test('when no browser opens, the address is said', async () => {
