@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,6 +28,8 @@ function originalCandidates(text) {
 }
 
 function load() {
+  assert.ok(existsSync(jsonPath), 'docker/tool-seccomp.json must exist');
+  assert.ok(existsSync(mdPath), 'docker/tool-seccomp.md must exist');
   const text = readFileSync(jsonPath, 'utf8');
   const md = readFileSync(mdPath, 'utf8');
   return { text, md, profile: JSON.parse(text) };
