@@ -4,44 +4,43 @@
 const userLine = (text) =>
   JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } }) + '\n';
 
-// Kept between read calls: the last assistant text of the current turn.
-let lastText = '';
-
 export default {
   name: 'claude-code',
+  packages: ['@anthropic-ai/claude-code@2.1.357'],
   start({ request }) {
-    lastText = '';
+    // the last assistant text of the current turn, kept for this run only
+    let lastText = '';
     return {
       program: 'claude',
       args: ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--dangerously-skip-permissions'],
       input: userLine(request),
+      read(line) {
+        let m;
+        try {
+          m = JSON.parse(line);
+        } catch {
+          return null;
+        }
+        if (!m || typeof m !== 'object') return null;
+        if (m.type === 'assistant' && Array.isArray(m.message?.content)) {
+          const text = m.message.content
+            .filter((c) => c && c.type === 'text' && typeof c.text === 'string')
+            .map((c) => c.text)
+            .join('');
+          if (text) lastText = text;
+          return null;
+        }
+        if (m.type === 'result') {
+          const text = lastText;
+          lastText = '';
+          return text.trim().endsWith('?') ? { question: text } : { finished: true };
+        }
+        return null;
+      },
+      answer(text) {
+        return userLine(text);
+      },
     };
-  },
-  read(line) {
-    let m;
-    try {
-      m = JSON.parse(line);
-    } catch {
-      return null;
-    }
-    if (!m || typeof m !== 'object') return null;
-    if (m.type === 'assistant' && Array.isArray(m.message?.content)) {
-      const text = m.message.content
-        .filter((c) => c && c.type === 'text' && typeof c.text === 'string')
-        .map((c) => c.text)
-        .join('');
-      if (text) lastText = text;
-      return null;
-    }
-    if (m.type === 'result') {
-      const text = lastText;
-      lastText = '';
-      return text.trim().endsWith('?') ? { question: text } : { finished: true };
-    }
-    return null;
-  },
-  answer(text) {
-    return userLine(text);
   },
   version: {
     program: 'claude',
