@@ -75,6 +75,8 @@ export function endTree(child) {
     const pid = child.pid;
     if (pid === undefined) return resolve();
     if (isWin) {
+      // The number of an ended program may belong to another program by now.
+      if (child.exitCode != null || child.signalCode != null) return resolve();
       const root = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
       const exe = path.join(root, 'System32', 'taskkill.exe');
       const killer = spawn(exe, ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
