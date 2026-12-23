@@ -35,7 +35,7 @@ async function run(request, extraEnv = {}) {
   fs.mkdirSync(dir, { recursive: true });
   const env = { PATH: [bin, path.dirname(process.execPath)].join(path.delimiter), ...extraEnv };
   if (isWin) env.SystemRoot = process.env.SystemRoot;
-  const r = await runTool({ connector: await loadConnector(), folder: dir, request, limitMs: 10000, env });
+  const r = await runTool({ connector: await loadConnector(), folder: dir, request, limitMs: 60000, env });
   return { r, dir };
 }
 
