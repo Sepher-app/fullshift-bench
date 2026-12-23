@@ -1,6 +1,6 @@
 // The guide: what `fullshift` with no arguments does in a terminal. Everything it touches is given
 // to it as functions, so it can be tested with no terminal, no Docker and no child program.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readJob } from './job.mjs';
@@ -55,17 +55,9 @@ async function missingThings({ nodeVersion, docker }) {
   return lines;
 }
 
-function isDir(path) {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 function listFolders(folder) {
   try {
-    return readdirSync(folder).sort().filter((n) => isDir(join(folder, n)));
+    return readdirSync(folder, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
   } catch {
     return [];
   }
