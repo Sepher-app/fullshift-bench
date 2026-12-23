@@ -57,6 +57,9 @@ if (options.slots !== undefined) {
 
 // a real round is refused before Docker is touched when the secret that seals its files is missing or short
 if (process.env.FULLSHIFT_REALLY === 'run') {
+  if (!process.env.ANTHROPIC_API_KEY) {
+    stop('A real round needs the secret ANTHROPIC_API_KEY, and it is missing. Nothing was started.', 2);
+  }
   try {
     secretFrom();
   } catch (e) {

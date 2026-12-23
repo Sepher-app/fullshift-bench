@@ -71,6 +71,7 @@ jobs:
           SLOTS: ${{ inputs.slots }}
           BEFORE: ${{ inputs.before }}
           FULLSHIFT_REALLY: ${{ inputs.really }}
+          FULLSHIFT_HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' && 'yes' || 'no' }}
           FULLSHIFT_RECORDS_KEY: ${{ inputs.really == 'run' && secrets.FULLSHIFT_RECORDS_KEY || '' }}
         run: |
           set -- plan "rounds/$ROUND.json" --json
@@ -201,6 +202,7 @@ jobs:
           overwrite: true
       - env:
           ROUND: ${{ inputs.round }}
+          FULLSHIFT_REALLY: ${{ inputs.really }}
         run: node bin/fullshift.mjs collect "rounds/$ROUND.json" all --out out/round.json
       - name: Encrypt the round file of a real round
         if: inputs.really == 'run'

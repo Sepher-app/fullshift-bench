@@ -47,7 +47,7 @@ export function readEarlier({ round, dir }) {
 }
 
 /** Reads the records and parts in a folder and gives the round file. Refuses a round that is not whole. */
-export function collectRound({ round, recordsDir }) {
+export function collectRound({ round, recordsDir, really }) {
   const plan = planRound(round);
   const bySlot = new Map(plan.runs.map((run) => [run.slot, run]));
   const records = [];
@@ -73,6 +73,13 @@ export function collectRound({ round, recordsDir }) {
     const toolMatches = record.tool === planned.tool || (record.standIn === true && record.tool === `stand-in ${planned.tool}`);
     if (!toolMatches || record.job !== planned.job || record.n !== planned.n) {
       throw new Error(`The record for slot ${record.slot} (${record.file}) is of ${record.tool} / ${record.job} / ${record.n}, but the plan has ${planned.tool} / ${planned.job} / ${planned.n} there.`);
+    }
+    // when told which kind of round this is, a record of the other kind is refused
+    if (really === true && record.standIn !== false) {
+      throw new Error(`The record for slot ${record.slot} (${record.file}) is from a stand-in, but this is a real round.`);
+    }
+    if (really === false && record.standIn === false) {
+      throw new Error(`The record for slot ${record.slot} (${record.file}) is from a real tool, but this is a stand-in round.`);
     }
     if (record.scored !== true) {
       unscored.push(record);
