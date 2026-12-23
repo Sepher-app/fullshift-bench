@@ -1,4 +1,4 @@
-// T3 Code 0.1.17. It starts the installed Claude Code, so it is on the plan.
+﻿// T3 Code 0.1.17. It starts the installed Claude Code, so it is on the plan.
 // A small driver in the box runs its server and its threads; this file only says how to talk to the driver.
 
 // The Claude Code package of the claude-code connector. This file is mounted alone in the box,
@@ -21,8 +21,8 @@ export default {
     {
       into: '/opt/t3',
       strip: 1,
-      x64: { url: `t3-0.1.17-linux-x64.tar.gz`, sha256: 'bf4f5fb427ccc44d980f67884252febc8f34f5902ac07734c1cac2b2b33f332e' },
-      arm64: { url: `t3-0.1.17-linux-arm64.tar.gz`, sha256: '16e3f22dcad0a3263d8c8908961ab085a7ccdfcbc69abd9400f262a7def0f931' },
+      x64: { url: `${base}t3-0.1.17-linux-x64.tar.gz`, sha256: 'bf4f5fb427ccc44d980f67884252febc8f34f5902ac07734c1cac2b2b33f332e' },
+      arm64: { url: `${base}t3-0.1.17-linux-arm64.tar.gz`, sha256: '16e3f22dcad0a3263d8c8908961ab085a7ccdfcbc69abd9400f262a7def0f931' },
     },
   ],
   driver: '../drivers/t3-code.mjs',
