@@ -74,12 +74,11 @@ export function runDriver(main, { toolFolder } = {}) {
     process.exit(code);
   };
 
-  const spawnChild = (program, args, cwd) => {
-    const child = startProgram(program, args, { cwd: cwd ?? process.cwd(), env });
+  const spawnChild = (program, args, cwd) => startProgram(program, args, { cwd: cwd ?? process.cwd(), env });
+  const track = (child) => {
     children.add(child);
     child.on('error', () => {});
     child.stdin?.on('error', () => {});
-    return child;
   };
 
   const ask = async (text) => {
@@ -93,6 +92,7 @@ export function runDriver(main, { toolFolder } = {}) {
       let child;
       try {
         child = spawnChild(program, args, cwd);
+        track(child);
       } catch (e) {
         reject(e);
         return;
@@ -108,12 +108,12 @@ export function runDriver(main, { toolFolder } = {}) {
         if (tail) process.stderr.write(`[${program}] ${tail}\n`);
         resolve({ code, stdout, stderr });
       });
-      if (input !== undefined) child.stdin.write(input);
-      child.stdin.end();
+      child.stdin.end(input);
     });
 
   const start = (program, args = [], { cwd } = {}) => {
     const child = spawnChild(program, args, cwd);
+    track(child);
     child.stdout?.resume();
     child.stderr?.on('data', (d) => process.stderr.write(outputTail(String(d), TAIL_CHARS)));
     child.on('close', () => children.delete(child));
