@@ -15,6 +15,11 @@ const MODEL = 'claude-opus-5-6';
 const tools = [
   { name: 'Pi', file: join(root, 'runner', 'connectors', 'pi.mjs'), pinned: /^@earendil-works\/pi-coding-agent@(\d[^@]*)$/ },
   { name: 'Claude Code', file: join(root, 'runner', 'connectors', 'claude-code.mjs'), pinned: /^@anthropic-ai\/claude-code@(\d[^@]*)$/ },
+  // OpenCode ends its turn on a plain streamed text, so it must finish.
+  { name: 'OpenCode', file: join(root, 'runner', 'connectors', 'opencode.mjs'), pinned: /^@opencode\/cli@(\d[^@]*)$/, mustFinish: true },
+  // Cline never ends on plain text (it waits for its tool submit_and_exit), so it gets a short
+  // time limit and only the version and the counted request are checked.
+  { name: 'Cline', file: join(root, 'runner', 'connectors', 'cline.mjs'), pinned: /^cline@(\d[^@]*)$/, timeLimitMs: 60000 },
 ];
 
 // the real tools ask for a streamed answer, so the stand-in maker must give one
@@ -110,11 +115,12 @@ if (!available) {
       cpSync(join(root, 'test', 'sample-job'), folder, { recursive: true });
       const done = await runOnce({
         job: folder, connector: tool.file, key: KEY, model: MODEL, outDir: join(dir, 'out'), workDir: join(dir, 'work'),
-        docker: dockerWithMaker(images), images, timeLimitMs: 300000,
+        docker: dockerWithMaker(images), images, timeLimitMs: tool.timeLimitMs ?? 300000,
         reviewer: async () => ({ verdict: 'merge', reason: 'Looks right.' }),
       });
 
       assert.notEqual(done.record.ended, 'not found', done.record.why);
+      if (tool.mustFinish) assert.equal(done.record.ended, 'finished', `${tool.name} did not finish: ${done.record.why}`);
       assert.equal(done.record.version, pin[1], 'the record does not hold the pinned version');
       const meter = done.gate?.meter;
       assert.ok(typeof meter?.requests === 'number' && meter.requests >= 1, `the meter counted no request: ${JSON.stringify(done.gate)}`);
