@@ -116,6 +116,11 @@ function planCommand(argv) {
       process.stderr.write('A real round needs the secret ANTHROPIC_API_KEY, and it is missing (FULLSHIFT_HAS_KEY is not yes). Nothing was started.\n');
       process.exit(1);
     }
+    // likewise the plan token, only when a tool of this round is paid by a plan
+    if (Object.values(round.pay ?? {}).includes('plan') && process.env.FULLSHIFT_HAS_PLAN !== 'yes') {
+      process.stderr.write('A real round with a tool on a Claude plan needs the secret CLAUDE_CODE_OAUTH_TOKEN, and it is missing (FULLSHIFT_HAS_PLAN is not yes). Nothing was started.\n');
+      process.exit(1);
+    }
     try {
       secretFrom();
     } catch (e) {
