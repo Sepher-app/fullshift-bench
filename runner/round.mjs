@@ -97,6 +97,17 @@ export function runMaxUsd(round, job) {
   return stopOf(round, job.size) + reviewerMaxUsd(round, job);
 }
 
+/** A list of slot numbers such as "3,7", checked against the plan. */
+export function parseSlotList(text, plan, name) {
+  const parts = String(text).split(',').map((s) => s.trim());
+  if (!parts.every((s) => /^\d+$/.test(s))) throw new Error(`The slots must be a list of numbers such as 3,7, not "${text}".`);
+  const slots = parts.map(Number);
+  const bad = slots.find((s) => !plan.runs[s]);
+  if (bad !== undefined) throw new Error(`Slot ${bad} is not a slot of the round ${name}, which has slots 0 to ${plan.runs.length - 1}.`);
+  if (new Set(slots).size !== slots.length) throw new Error('The slots name a slot twice.');
+  return slots;
+}
+
 /** The slots of a round and the most they can cost. Starts nothing. */
 export function planRound(round) {
   const T = round.tools.length;

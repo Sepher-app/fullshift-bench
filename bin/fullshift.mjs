@@ -7,7 +7,9 @@ import { fileURLToPath } from 'node:url';
 import * as docker from '../runner/docker.mjs';
 import { runOnce } from '../runner/run-once.mjs';
 import { makeReviewer } from '../runner/reviewer.mjs';
-import { planRound, readRound, stopOf } from '../runner/round.mjs';
+import { parseSlotList, planRound, readRound, runMaxUsd, stopOf } from '../runner/round.mjs';
+import { readEarlier } from '../runner/collect-round.mjs';
+import { openFile, sealFolder, secretFrom } from '../runner/seal.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const IMAGES = { tool: 'fullshift-tool:latest', gate: 'fullshift-gate:latest' };
@@ -16,8 +18,10 @@ const REVIEW_MODEL = 'claude-opus-5-5';
 
 const USAGE = `How to use it:
   fullshift run <job folder> --connector <name or file> [--money <usd>] [--model <id>] [--out <folder>]
-  fullshift plan <round file> [--json]
+  fullshift plan <round file> [--json] [--slots <list>] [--before <records folder>]
   fullshift collect <round file> <records folder> --out <file>
+  fullshift seal <folder> <file>
+  fullshift open <encrypted file> <target folder>
 
   <job folder>   a job made by collect-job
   --connector    a name from runner/connectors (such as claude-code) or the path of a connector file
@@ -73,40 +77,103 @@ function fail(message) {
 }
 
 // fullshift plan <round file> [--json]: no key, no Docker, starts nothing.
+// --slots <list> plans only those slots; --before <folder> counts what the records of an earlier run spent.
 function planCommand(argv) {
   const json = argv.includes('--json');
-  const rest = argv.filter((a) => a !== '--json');
+  const flags = {};
+  const rest = [];
+  const args = argv.filter((a) => a !== '--json');
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--slots' || args[i] === '--before') {
+      const value = args[++i];
+      if (value === undefined || value.startsWith('--')) usageError(`${args[i - 1]} needs a value.`);
+      flags[args[i - 1].slice(2)] = value;
+    } else {
+      rest.push(args[i]);
+    }
+  }
   if (rest.length !== 1 || rest[0].startsWith('--')) usageError('Give one round file.');
+  const bad = (message) => {
+    process.stderr.write(`${message}\n`);
+    process.exit(2);
+  };
   let round;
   try {
     round = readRound(rest[0]);
   } catch (e) {
-    process.stderr.write(`${e.message}\n`);
-    process.exit(2);
+    return bad(e.message);
+  }
+  // a real round is refused before anything starts when the secret for its files is missing or short
+  if (process.env.FULLSHIFT_REALLY === 'run') {
+    try {
+      secretFrom();
+    } catch (e) {
+      process.stderr.write(`${e.message} Nothing was started.\n`);
+      process.exit(1);
+    }
   }
   const plan = planRound(round);
+  let slots = plan.runs.map((r) => r.slot);
+  if (flags.slots !== undefined && flags.slots !== '') {
+    try {
+      slots = parseSlotList(flags.slots, plan, round.name);
+    } catch (e) {
+      return bad(e.message);
+    }
+  }
   const dollars = (n) => `$${n.toFixed(2)}`;
+  let earlierUsd = 0;
+  if (flags.before !== undefined) {
+    try {
+      const earlier = readEarlier({ round, dir: resolve(flags.before) });
+      earlierUsd = earlier.spentUsd;
+      const again = slots.find((s) => earlier.scoredSlots.has(s));
+      if (again !== undefined) return bad(`Slot ${again} already has a scored record in the earlier run; it is not run again.`);
+    } catch (e) {
+      return bad(e.message);
+    }
+  }
+  const maxUsd = earlierUsd + slots.reduce((sum, s) => sum + runMaxUsd(round, round.jobs.find((j) => j.id === plan.runs[s].job)), 0);
+  const fits = maxUsd <= plan.limitUsd;
   const usedSizes = ['S', 'M', 'L'].filter((s) => round.jobs.some((j) => j.size === s));
   const stops = Object.fromEntries(usedSizes.map((s) => [s, stopOf(round, s)]));
   if (json) {
     process.stdout.write(`${JSON.stringify({
       name: round.name,
       moneyStopUsd: stops,
-      runs: plan.runs.length,
-      maxUsd: plan.maxUsd,
+      runs: slots.length,
+      earlierUsd,
+      maxUsd,
       limitUsd: plan.limitUsd,
-      fits: plan.fits,
-      slots: plan.runs.map((r) => r.slot),
+      fits,
+      slots,
     })}\n`);
   } else {
     process.stdout.write(`Money stop per run: ${usedSizes.map((s) => `${s} ${dollars(stops[s])}`).join(', ')}\n`);
-    process.stdout.write(`Round ${round.name}: ${plan.runs.length} runs, at most ${dollars(plan.maxUsd)}, limit ${dollars(plan.limitUsd)}: ${plan.fits ? 'it fits.' : 'it does not fit.'}\n`);
+    if (earlierUsd) process.stdout.write(`Already spent by the earlier run: ${dollars(earlierUsd)}\n`);
+    process.stdout.write(`Round ${round.name}: ${slots.length} runs, at most ${dollars(maxUsd)}, limit ${dollars(plan.limitUsd)}: ${fits ? 'it fits.' : 'it does not fit.'}\n`);
   }
-  if (!plan.fits) {
-    process.stderr.write(`The round can cost up to ${dollars(plan.maxUsd)}, more than its limit of ${dollars(plan.limitUsd)}. Nothing was started.\n`);
+  if (!fits) {
+    process.stderr.write(`The round can cost up to ${dollars(maxUsd)}, more than its limit of ${dollars(plan.limitUsd)}. Nothing was started.\n`);
     process.exit(1);
   }
   process.exit(0);
+}
+
+// fullshift seal <folder> <file> and fullshift open <file> <folder>: the key is read from FULLSHIFT_RECORDS_KEY.
+function sealCommand(argv, opening) {
+  if (argv.length !== 2 || argv.some((a) => a.startsWith('--'))) {
+    usageError(opening ? 'Give one encrypted file and one target folder.' : 'Give one folder and one file to write.');
+  }
+  try {
+    const secret = secretFrom();
+    const count = opening ? openFile(resolve(argv[0]), resolve(argv[1]), secret) : sealFolder(resolve(argv[0]), resolve(argv[1]), secret);
+    process.stdout.write(`${opening ? 'Opened' : 'Sealed'} ${count} file(s).\n`);
+    process.exit(0);
+  } catch (e) {
+    process.stderr.write(`${e.message}\n`);
+    process.exit(1);
+  }
 }
 
 // fullshift collect <round file> <records folder> --out <file>: no key, no Docker, writes only --out.
@@ -137,6 +204,8 @@ async function collectCommand(argv) {
 }
 
 if (process.argv[2] === 'plan') planCommand(process.argv.slice(3));
+if (process.argv[2] === 'open') sealCommand(process.argv.slice(3), true);
+if (process.argv[2] === 'seal') sealCommand(process.argv.slice(3), false);
 if (process.argv[2] === 'collect') await collectCommand(process.argv.slice(3));
 
 const args = parse(process.argv.slice(2));
