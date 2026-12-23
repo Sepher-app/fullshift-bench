@@ -28,6 +28,7 @@ export async function runRound({
   connectorOf = defaultConnectorOf,
   reviewer,
   standIn = false,
+  toolLabel,
   timeLimitMs,
   gradeLimitMs,
 }) {
@@ -90,7 +91,7 @@ export async function runRound({
         gradeLimitMs,
         reviewer,
         n: run.n,
-        label: { round: round.name, slot, standIn },
+        label: { round: round.name, slot, standIn, ...(toolLabel ? { tool: toolLabel(run.tool) } : {}) },
         // a second try costs as much as a run: it starts only when it fits as well
         mayRetry: (first) =>
           spent() + (first?.modelUsd ?? 0) + maxOf(slot) + stillToCome(i + 1) <= round.limitUsd,
