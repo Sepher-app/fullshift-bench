@@ -13,6 +13,7 @@ import { NAMES, reviewPoint } from './grade.mjs';
 import { gradeInContainer, limitsOf, proxyEnv } from './grader-container.mjs';
 import { KINDS } from './meter-usage.mjs';
 import { startProgram, endTree } from './process.mjs';
+import { driverMounts } from './driver-mounts.mjs';
 
 const runnerFolder = dirname(fileURLToPath(import.meta.url));
 const HOUR_MS = 3600000;
@@ -186,6 +187,8 @@ export async function runBox({
   setupLimitMs = SETUP_LIMIT_MS,
 }) {
   await refuseBadPay({ pay, planToken, connector });
+  const connectorModule = await import(pathToFileURL(resolve(connector)).href).catch(() => ({}));
+  const driverFiles = driverMounts(resolve(connector), connectorModule.default ?? connectorModule);
   const onPlan = pay === 'plan';
   const job = readJob(jobFolder);
   const stops = STOPS[job.size];
@@ -307,6 +310,7 @@ export async function runBox({
         { source: folders.work, target: '/work' },
         ...runnerMounts,
         { source: resolve(connector), target: '/fullshift/connector.mjs', readOnly: true },
+        ...driverFiles,
       ],
       workdir: '/work',
       command: KEEP_ALIVE,
