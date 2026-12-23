@@ -157,6 +157,14 @@ test('one waiting question is read, shown by its message, and answered once with
   assert.deepEqual(answerArgs('job-1', q, '-dash', false).slice(-2), ['--', '-dash']);
 });
 
+test('entries of the waiting list that are not objects are left out', async () => {
+  const { pendingFrom } = await loadDriver();
+  const out = JSON.stringify({ sessionId: 'job-1', pending: ['text', 7, null, { requestId: 'r1', activityKind: 'user_input', summary: 'S' }] });
+  const list = pendingFrom(out);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].requestId, 'r1');
+});
+
 test('a question with several fields lists them with their choices and takes one answer for each, without the _custom and _other twins', async () => {
   const { pendingFrom, questionText, fieldNames, answerArgs } = await loadDriver();
   const [q] = pendingFrom(pendingJson(askMany));
