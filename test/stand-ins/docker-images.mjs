@@ -1,7 +1,5 @@
-// A small stand-in for the `docker` program that remembers built image tags.
-// `build` stores its --tag, `image inspect` answers by the stored tags, and every call
-// is logged with its argument list, the names of the FULLSHIFT_/ANTHROPIC_/PACKAGES
-// variables it got, and the value of PACKAGES. Its folder comes from FAKE_DOCKER_DIR.
+// A stand-in for the `docker` program that remembers built tags. Its folder comes from FAKE_DOCKER_DIR.
+// It logs the arguments and the value of PACKAGES (a build argument travels in the environment).
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -10,20 +8,21 @@ const logFile = path.join(dir, 'log.jsonl');
 const stateFile = path.join(dir, 'state.json');
 const argv = process.argv.slice(2);
 
-const names = Object.keys(process.env).filter((k) => /^(FULLSHIFT_|ANTHROPIC_|PACKAGES$)/.test(k));
-fs.appendFileSync(logFile, JSON.stringify({ argv, env: names, packages: process.env.PACKAGES ?? null }) + '\n');
+const env = Object.keys(process.env).filter((k) => /^(FULLSHIFT_|ANTHROPIC_|PACKAGES)/.test(k));
+fs.appendFileSync(logFile, JSON.stringify({ argv, env, packages: process.env.PACKAGES }) + '\n');
 
 const state = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')) : { images: [] };
-const save = () => fs.writeFileSync(stateFile, JSON.stringify(state));
-
-const [a, b] = argv;
-if (a === 'version') {
-  console.log('27.0.0');
-} else if (a === 'build') {
+const tag = () => {
   const i = argv.indexOf('--tag');
-  state.images.push(argv[i + 1]);
-  save();
-} else if (a === 'image' && b === 'inspect') {
+  return i >= 0 ? argv[i + 1] : undefined;
+};
+
+if (argv[0] === 'version') {
+  console.log('27.0.0');
+} else if (argv[0] === 'build') {
+  state.images.push(tag());
+  fs.writeFileSync(stateFile, JSON.stringify(state));
+} else if (argv[0] === 'image' && argv[1] === 'inspect') {
   process.exit(state.images.includes(argv[2]) ? 0 : 1);
 }
 process.exit(0);
