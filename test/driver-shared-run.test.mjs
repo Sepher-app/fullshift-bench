@@ -85,6 +85,12 @@ test('run gives the program its input, and a run without input still works', { t
   assert.equal(s.withoutInput, '');
 });
 
+test('a long JSON reply with letters of more than one byte is read back equal', { timeout: 60000 }, async () => {
+  const { code, state } = await runDriver('big').done;
+  assert.equal(code, 0);
+  assert.equal(readState(state).big, true);
+});
+
 test('a thrown error prints crashed with why, exits 1 and leaves no server', { timeout: 60000 }, async () => {
   const { code, events, state } = await runDriver('fail').done;
   assert.equal(code, 1);
