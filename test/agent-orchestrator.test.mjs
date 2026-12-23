@@ -410,3 +410,10 @@ test('the worktree whose last folder is the task id is chosen from the list', as
   assert.equal(readWorktrees(text, '/job', 'job-1').worktree.path, '/x/.ao/data/worktrees/job/job-1');
   assert.equal(typeof readWorktrees(text, '/job', 'job-2').why, 'string');
 });
+
+test('when the job folder is not in the list, the first block is the main tree and the rest are the tool\'s', async () => {
+  const { readWorktrees } = await loadDriver();
+  const block = (p) => `worktree ${p}\nHEAD ${'1'.repeat(40)}\ndetached\n\n`;
+  const text = block('/main') + block('/x/.ao/data/worktrees/job/job-1');
+  assert.equal(readWorktrees(text, '/elsewhere-job', 'job-1').worktree.path, '/x/.ao/data/worktrees/job/job-1');
+});
