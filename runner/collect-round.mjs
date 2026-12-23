@@ -82,7 +82,12 @@ export function collectRound({ round, recordsDir }) {
     scoredBySlot.set(record.slot, record);
   }
   for (const run of plan.runs) {
-    if (!scoredBySlot.has(run.slot)) throw new Error(`Slot ${run.slot} (${run.tool}, ${run.job}, try ${run.n}) has no scored record: it is missing.`);
+    if (!scoredBySlot.has(run.slot)) {
+      const left = unscored.filter((r) => r.slot === run.slot);
+      const reasons = left.map((r) => r.brokenBy ?? r.why).filter(Boolean);
+      const reason = reasons.length ? ` Its record is not scored: ${[...new Set(reasons)].join('; ')}.` : '';
+      throw new Error(`Slot ${run.slot} (${run.tool}, ${run.job}, try ${run.n}) has no scored record: it is missing.${reason}`);
+    }
   }
 
   const scored = plan.runs.map((run) => scoredBySlot.get(run.slot));

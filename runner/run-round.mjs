@@ -24,6 +24,7 @@ export async function runRound({
   workDir,
   docker,
   images,
+  imagesFor,
   signal,
   connectorOf = defaultConnectorOf,
   reviewer,
@@ -79,6 +80,8 @@ export async function runRound({
       }
       const run = plan.runs[slot];
       const job = jobOf(slot);
+      // each run has the image that holds its own tool; the grader has the base image
+      const slotImages = imagesFor ? await imagesFor(connectors[run.tool]) : images;
       const result = await runOnce({
         job: job.folder,
         connector: connectors[run.tool],
@@ -89,7 +92,7 @@ export async function runRound({
         outDir,
         workDir,
         docker,
-        images,
+        images: slotImages,
         signal,
         timeLimitMs,
         gradeLimitMs,

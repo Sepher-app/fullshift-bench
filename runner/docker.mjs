@@ -70,8 +70,11 @@ export async function isAvailable({ env } = {}) {
   return r.code === 0;
 }
 
-export async function buildImage({ file, tag, context, env }) {
-  await must(['build', '--file', file, '--tag', tag, context], { env });
+export async function buildImage({ file, tag, context, env, buildArgs = {} }) {
+  const args = ['build', '--file', file, '--tag', tag];
+  for (const name of Object.keys(buildArgs)) args.push('--build-arg', name);
+  args.push(context);
+  await must(args, { env, vars: buildArgs });
 }
 
 export async function hasImage({ tag, env }) {

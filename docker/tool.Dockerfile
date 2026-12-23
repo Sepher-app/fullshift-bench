@@ -4,5 +4,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home --shell /bin/sh fullshift \
  && mkdir -p /work && chown fullshift /work
+ARG PACKAGES=""
+RUN if [ -n "$PACKAGES" ]; then npm install -g --no-fund --no-audit $PACKAGES; fi
 USER fullshift
 WORKDIR /work

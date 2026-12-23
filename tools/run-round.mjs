@@ -5,11 +5,11 @@
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { imagesForRun } from '../runner/images.mjs';
 import { planRound, readRound } from '../runner/round.mjs';
 import { KEY_ENV, secretFrom } from '../runner/seal.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const IMAGES = { tool: 'fullshift-tool:latest', gate: 'fullshift-gate:latest' };
 const USAGE = 'How to use it:\n  node tools/run-round.mjs <round file> --slots <list, such as 0,1,2> --out <folder>\n';
 
 function stop(message, code = 2) {
@@ -75,16 +75,24 @@ const docker = await import('../runner/docker.mjs');
 if (!(await docker.isAvailable())) stop('Docker is not available. Start Docker and try again.', 1);
 
 const scrub = (text) => (key ? String(text).split(key).join('[key]') : String(text));
-try {
-  for (const [tag, file] of [[IMAGES.tool, 'tool.Dockerfile'], [IMAGES.gate, 'gate.Dockerfile']]) {
-    if (!(await docker.hasImage({ tag }))) {
-      process.stdout.write(`Building the image ${tag} ...\n`);
-      await docker.buildImage({ file: join(root, 'docker', file), tag, context: root });
-    }
+// each connector has the image that holds its own tool, built once; the grader has the base image
+const imageCache = new Map();
+const imagesFor = (connectorFile) => {
+  if (!imageCache.has(connectorFile)) {
+    imageCache.set(
+      connectorFile,
+      imagesForRun(connectorFile, {
+        docker,
+        root,
+        onBuild: (tag) => process.stdout.write(`Building the image ${tag} ...\n`),
+      }).catch((e) => {
+        imageCache.delete(connectorFile);
+        throw new Error(`The images could not be built: ${scrub(e.message)}`);
+      }),
+    );
   }
-} catch (e) {
-  stop(`The images could not be built: ${scrub(e.message)}`, 1);
-}
+  return imageCache.get(connectorFile);
+};
 
 const abort = new AbortController();
 process.on('SIGINT', () => {
@@ -103,7 +111,7 @@ try {
     outDir,
     workDir: tmpdir(),
     docker,
-    images: IMAGES,
+    imagesFor,
     signal: abort.signal,
     ...extra,
   });

@@ -6,13 +6,13 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as docker from '../runner/docker.mjs';
 import { runOnce } from '../runner/run-once.mjs';
+import { imagesForRun } from '../runner/images.mjs';
 import { makeReviewer } from '../runner/reviewer.mjs';
 import { parseSlotList, planRound, readRound, runMaxUsd, stopOf } from '../runner/round.mjs';
 import { readEarlier } from '../runner/collect-round.mjs';
 import { openFile, sealFolder, secretFrom } from '../runner/seal.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const IMAGES = { tool: 'fullshift-tool:latest', gate: 'fullshift-gate:latest' };
 const UPSTREAM = 'https://api.anthropic.com';
 const REVIEW_MODEL = 'claude-opus-5-5';
 
@@ -218,13 +218,13 @@ const key = process.env.ANTHROPIC_API_KEY;
 if (!key) fail('There is no key. Set ANTHROPIC_API_KEY in the environment; it is never taken as an argument.');
 if (!(await docker.isAvailable())) fail('Docker is not available. Start Docker and try again.');
 
+let images;
 try {
-  for (const [tag, file] of [[IMAGES.tool, 'tool.Dockerfile'], [IMAGES.gate, 'gate.Dockerfile']]) {
-    if (!(await docker.hasImage({ tag }))) {
-      process.stdout.write(`Building the image ${tag} ...\n`);
-      await docker.buildImage({ file: join(root, 'docker', file), tag, context: root });
-    }
-  }
+  images = await imagesForRun(connector, {
+    docker,
+    root,
+    onBuild: (tag) => process.stdout.write(`Building the image ${tag} ...\n`),
+  });
 } catch (e) {
   fail(`The images could not be built: ${String(e.message).split(key).join('[key]')}`);
 }
@@ -247,6 +247,7 @@ try {
     outDir,
     workDir: tmpdir(),
     docker,
+    images,
     signal: abort.signal,
     reviewer: makeReviewer({ address: UPSTREAM, key, model: REVIEW_MODEL }),
   });

@@ -12,6 +12,7 @@ function safeWrite(child, text) {
 }
 
 async function readVersion(connector, folder, env, user) {
+  if (!connector.version || typeof connector.version.program !== 'string') return null;
   const { program, args, read } = connector.version;
   let child;
   try {
@@ -51,6 +52,9 @@ export async function runTool({ connector, folder, request, limitMs, env, user }
   let exitCode = null;
   let child = null;
   let crashed = false;
+  let notFound = false;
+  let readLine = null;
+  let answerText = null;
 
   let markStopped;
   const stopped = new Promise((r) => (markStopped = r));
@@ -65,9 +69,24 @@ export async function runTool({ connector, folder, request, limitMs, env, user }
   const timer = setTimeout(() => stop('time limit'), Math.max(0, limitMs - (Date.now() - startMs)));
 
   try {
-    const { program, args, input } = connector.start({ request });
+    const started = connector.start({ request, env });
+    const { program, args, input } = started;
     startInput = input;
-    child = startProgram(program, args, { cwd: folder, env, ...user });
+    readLine = typeof started.read === 'function' ? started.read : (l) => connector.read(l);
+    answerText = typeof started.answer === 'function' ? started.answer : (t) => connector.answer(t);
+    // names the caller gave are never replaced by the connector
+    const toolEnv = { ...(started.env ?? {}), ...env };
+    try {
+      child = startProgram(program, args, { cwd: folder, env: toolEnv, ...user });
+    } catch (e) {
+      const message = String(e?.message ?? e);
+      if (message.includes('Program not found')) {
+        notFound = true;
+        output += `The tool's program was not found: ${program}. ${message}`;
+      } else {
+        throw e;
+      }
+    }
   } catch (e) {
     crashed = true;
     output += String(e?.message ?? e);
@@ -81,12 +100,17 @@ export async function runTool({ connector, folder, request, limitMs, env, user }
       if (ending) return;
       let verdict = null;
       try {
-        verdict = connector.read(line);
+        verdict = readLine(line);
       } catch {
         verdict = null;
       }
       if (!verdict) return;
-      if (verdict.finished) {
+      if (verdict.crashed) {
+        // the tool gave up (for example the model maker failed for good)
+        crashed = true;
+        output += '\nThe tool gave up: its run ended with an error.';
+        spawned.stdin.end();
+      } else if (verdict.finished) {
         spawned.stdin.end();
       } else if (typeof verdict.question === 'string') {
         questions.push(verdict.question);
@@ -94,7 +118,7 @@ export async function runTool({ connector, folder, request, limitMs, env, user }
           stop('too many questions');
         } else {
           answered += 1;
-          safeWrite(spawned, connector.answer(ANSWER_TEXT));
+          safeWrite(spawned, answerText(ANSWER_TEXT));
         }
       }
     };
@@ -136,6 +160,7 @@ export async function runTool({ connector, folder, request, limitMs, env, user }
 
   let ended;
   if (ending) ended = ending;
+  else if (notFound) ended = 'not found';
   else if (!crashed && exitCode === 0) ended = 'finished';
   else ended = 'crashed';
 
