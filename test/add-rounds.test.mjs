@@ -46,7 +46,7 @@ const refusals = [
   ['a tool missing in one round', [made('a'), withRuns(made('b'), (r) => r)].map((r, i) => (i ? { ...r, runs: r.runs.filter((x) => x.tool !== 'beta') } : r)), /beta/, ['beta', 'b']],
   ['a tool with another version', [made('a'), withRuns(made('b'), (r) => (r.tool === 'alpha' ? { ...r, version: '1.0.1' } : r))], /version/i, ['alpha', '1.0.0', '1.0.1']],
   ['a tool paid another way', [made('a'), withRuns(made('b'), (r) => (r.tool === 'alpha' ? { ...r, paidBy: 'plan' } : r))], /paid|plan/i, ['alpha']],
-  ['an example round with a real one', [made('a'), made('b', { example: false })], /example/i, ['a', 'b']],
+  ['an example round with a real one', [made('a'), made('b', { example: false })], /example true or false/, ['a', 'b']],
   ['a file without version', [made('a'), withRuns(made('b'), ({ version, ...r }) => r)], /version/i, ['version']],
   ['a file without paidBy', [made('a'), withRuns(made('b'), ({ paidBy, ...r }) => r)], /paidBy/, ['paidBy']],
   ['a file without reviewModel', [made('a'), (({ reviewModel, ...r }) => r)(made('b'))], /reviewModel/, ['reviewModel']],
