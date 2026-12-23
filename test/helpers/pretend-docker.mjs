@@ -175,7 +175,9 @@ export function createPretendDocker() {
     exec({ name, command = [], env = {}, workdir, user }) {
       note('exec', { name, command: [...command], env: { ...env }, workdir, ...(user === undefined ? {} : { user }) });
       // a command of the user fullshift is only noted: on the real computer it could end the tester's own programs
-      if (user === 'fullshift') return launch(find(name), ['node', '-e', ''], env, workdir);
+      // (the job's setup and the connector's settings files also run as fullshift and really run here)
+      const endsPrograms = command[0] === 'chmod' || command.some((c) => String(c).includes('process.kill(-1'));
+      if (user === 'fullshift' && endsPrograms) return launch(find(name), ['node', '-e', ''], env, workdir);
       return launch(find(name), command, env, workdir);
     },
     async execToEnd(options) {
