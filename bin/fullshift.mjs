@@ -266,35 +266,10 @@ if (process.argv[2] === 'collect') await collectCommand(process.argv.slice(3));
 
 // fullshift with no arguments, in a terminal: the guide.
 async function guideCommand() {
-  const { createInterface } = await import('node:readline');
   const { spawn } = await import('node:child_process');
-  const { Writable } = await import('node:stream');
   const { guide, listenForInterrupt } = await import('../runner/guide.mjs');
-  let muted = false;
-  const output = new Writable({
-    write(chunk, _enc, done) {
-      if (!muted) process.stdout.write(chunk);
-      done();
-    },
-  });
-  const rl = createInterface({ input: process.stdin, output, terminal: true });
-  // When the input ends, a question waiting gets no text at all, and the guide stops in plain words.
-  const question = (text, hidden) =>
-    new Promise((res) => {
-      process.stdout.write(text);
-      muted = hidden;
-      const ended = () => {
-        muted = false;
-        res(undefined);
-      };
-      rl.once('close', ended);
-      rl.question('', (answer) => {
-        rl.off('close', ended);
-        muted = false;
-        if (hidden) process.stdout.write('\n');
-        res(answer);
-      });
-    });
+  const { terminalAsk } = await import('../runner/terminal-ask.mjs');
+  const asker = terminalAsk({ input: process.stdin, output: process.stdout });
   const openPage = (url) =>
     new Promise((res) => {
       const [program, ...rest] = process.platform === 'win32' ? ['explorer.exe', url]
@@ -327,8 +302,8 @@ async function guideCommand() {
     });
   };
   const code = await guide({
-    ask: (t) => question(t, false),
-    askHidden: (t) => question(t, true),
+    ask: asker.ask,
+    askHidden: asker.askHidden,
     say: (t) => process.stdout.write(`${t}\n`),
     docker: { state: docker.state },
     runOnce: runOnceHere,
@@ -337,9 +312,9 @@ async function guideCommand() {
     now: Date.now,
     reviewModel: REVIEW_MODEL,
     // in a terminal Ctrl+C comes as the event SIGINT of the readline interface, not of the process
-    interrupts: listenForInterrupt({ readline: rl }),
+    interrupts: listenForInterrupt({ readline: asker.readline }),
   });
-  rl.close();
+  asker.close();
   process.exit(code);
 }
 if (process.argv.length === 2 && process.stdin.isTTY && process.stdout.isTTY) await guideCommand();
