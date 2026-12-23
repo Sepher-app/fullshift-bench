@@ -105,7 +105,12 @@ export async function runTool({ connector, folder, request, limitMs, env, user }
         verdict = null;
       }
       if (!verdict) return;
-      if (verdict.finished) {
+      if (verdict.crashed) {
+        // the tool gave up (for example the model maker failed for good)
+        crashed = true;
+        output += '\nThe tool gave up: its run ended with an error.';
+        spawned.stdin.end();
+      } else if (verdict.finished) {
         spawned.stdin.end();
       } else if (typeof verdict.question === 'string') {
         questions.push(verdict.question);
