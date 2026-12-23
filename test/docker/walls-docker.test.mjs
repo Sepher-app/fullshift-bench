@@ -38,6 +38,22 @@ async function dockerAvailable() {
   }
 }
 
+// no Docker needed: the arguments the Docker test below relies on, built by the real code
+test('the docker create arguments give the wall settings to the tool container only', async () => {
+  const { createArgs, names } = await import('../../runner/docker.mjs');
+  const runId = 'walls-args-0001';
+  const n = names(runId);
+  const optsOf = (name) => {
+    const args = createArgs({ runId, name, image: images.tool, user: 'root', capAdd: ['KILL'] });
+    return args.flatMap((a, i) => (args[i - 1] === '--security-opt' ? [a] : []));
+  };
+  const tool = optsOf(n.tool);
+  assert.equal(tool[0], 'no-new-privileges');
+  assert.ok(tool.some((o) => /^seccomp=.*tool-seccomp\.json$/.test(o)), 'no seccomp profile for the tool container');
+  assert.ok(tool.includes('apparmor=unconfined') && tool.includes('systempaths=unconfined'));
+  for (const name of [n.gate, n.grader, n.graderGate]) assert.deepEqual(optsOf(name), ['no-new-privileges']);
+});
+
 const available = await dockerAvailable();
 
 if (!available) {
