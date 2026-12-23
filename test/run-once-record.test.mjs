@@ -331,3 +331,18 @@ test('a run stopped by the money limit does not make the tool files readable', {
   assert.equal(result.ended, 'money stop');
   assert.deepEqual(asked, []);
 });
+
+test('a run the tool finished by itself makes its files readable as fullshift', { timeout: 120000 }, async () => {
+  const m = await maker();
+  const docker = createPretendDocker();
+  const asked = [];
+  const { execToEnd } = docker;
+  docker.execToEnd = (o) => {
+    if (o.user === 'fullshift') asked.push(o.command);
+    return execToEnd(o);
+  };
+  const run = start('finish', { docker, upstream: m.url });
+  const result = await run.promise();
+  assert.equal(result.ended, 'finished');
+  assert.deepEqual(asked.at(-1), ['chmod', '-R', 'a+rX', '/work']);
+});
