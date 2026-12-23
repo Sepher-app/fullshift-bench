@@ -264,6 +264,76 @@ if (process.argv[2] === 'open') sealCommand(process.argv.slice(3), true);
 if (process.argv[2] === 'seal') sealCommand(process.argv.slice(3), false);
 if (process.argv[2] === 'collect') await collectCommand(process.argv.slice(3));
 
+// fullshift with no arguments, in a terminal: the guide.
+async function guideCommand() {
+  const { createInterface } = await import('node:readline');
+  const { spawn } = await import('node:child_process');
+  const { Writable } = await import('node:stream');
+  const { guide } = await import('../runner/guide.mjs');
+  let muted = false;
+  const output = new Writable({
+    write(chunk, _enc, done) {
+      if (!muted) process.stdout.write(chunk);
+      done();
+    },
+  });
+  const rl = createInterface({ input: process.stdin, output, terminal: true });
+  const question = (text, hidden) =>
+    new Promise((res) => {
+      process.stdout.write(text);
+      muted = hidden;
+      rl.question('', (answer) => {
+        muted = false;
+        if (hidden) process.stdout.write('\n');
+        res(answer);
+      });
+    });
+  const openPage = (url) =>
+    new Promise((res) => {
+      const [program, ...rest] = process.platform === 'win32' ? ['explorer.exe', url]
+        : process.platform === 'darwin' ? ['open', url] : ['xdg-open', url];
+      try {
+        const child = spawn(program, rest, { stdio: 'ignore', detached: true });
+        child.on('error', () => res(false));
+        child.on('spawn', () => {
+          child.unref();
+          res(true);
+        });
+      } catch {
+        res(false);
+      }
+    });
+  const runOnceHere = async (o) => {
+    const connector = o.connector;
+    const images = await imagesForRun(connector, {
+      docker,
+      root,
+      onBuild: (tag) => process.stdout.write(`Building the image ${tag} ...\n`),
+    });
+    return runOnce({
+      ...o,
+      upstream: UPSTREAM,
+      workDir: tmpdir(),
+      docker,
+      images,
+      reviewer: o.key ? makeReviewer({ address: UPSTREAM, key: o.key, model: REVIEW_MODEL }) : undefined,
+    });
+  };
+  const code = await guide({
+    ask: (t) => question(t, false),
+    askHidden: (t) => question(t, true),
+    say: (t) => process.stdout.write(`${t}\n`),
+    docker: { state: docker.state },
+    runOnce: runOnceHere,
+    openPage,
+    env: process.env,
+    now: Date.now,
+  });
+  rl.close();
+  process.exit(code);
+}
+if (process.argv.length === 2 && process.stdin.isTTY && process.stdout.isTTY) await guideCommand();
+
 const args = parse(process.argv.slice(2));
 const jobFolder = resolve(args.job);
 if (!existsSync(jobFolder) || !statSync(jobFolder).isDirectory()) usageError(`The job folder does not exist: ${args.job}`);

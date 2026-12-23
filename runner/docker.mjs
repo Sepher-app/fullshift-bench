@@ -72,6 +72,14 @@ export async function isAvailable({ env } = {}) {
   return r.code === 0;
 }
 
+// What the guide needs to know: is Docker there, is it running, and which server version.
+export async function state({ env } = {}) {
+  const r = await call(['version', '--format', '{{.Server.Version}}'], { env });
+  if (r.code === -1) return { installed: false, running: false, version: null };
+  if (r.code !== 0) return { installed: true, running: false, version: null };
+  return { installed: true, running: true, version: r.stdout.trim() || null };
+}
+
 export async function buildImage({ file, tag, context, env, buildArgs = {}, retryMs = BUILD_RETRY_MS }) {
   const args = ['build', '--file', file, '--tag', tag];
   for (const name of Object.keys(buildArgs)) args.push('--build-arg', name);

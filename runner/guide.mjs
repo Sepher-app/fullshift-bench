@@ -1,10 +1,11 @@
 // The guide: what `fullshift` with no arguments does in a terminal. Everything it touches is given
 // to it as functions, so it can be tested with no terminal, no Docker and no child program.
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readJob } from './job.mjs';
 import { MONEY_STOP_USD } from './round.mjs';
+import { homeRound, serveResults } from './results-page.mjs';
 import { paysOf, timeStopOf } from './run-once.mjs';
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -121,8 +122,11 @@ function hoursText(ms) {
 /** Runs the guide and resolves to an exit code. */
 export async function guide(options) {
   const {
-    ask, askHidden, say, docker, runOnce,
+    ask, askHidden, say, docker, runOnce, openPage,
     env = {},
+    now = Date.now,
+    everyMs = 60000,
+    interrupts = (handler) => process.once('SIGINT', handler),
     nodeVersion = process.versions.node,
     root = packageRoot,
     outDir = resolve('fullshift-results'),
@@ -232,6 +236,9 @@ export async function guide(options) {
   say(`  Most it can cost: $${moneyStopUsd}`);
   say(`  Time limit: ${hoursText(timeStopOf(size))}`);
   say(`  The result goes to: ${outDir}`);
+  if (pay === 'plan' && !key) {
+    say('  Nobody will review the change: the reviewer is paid by an API key and there is none. The result cannot be counted as finished.');
+  }
   say('  The tool sees only the job and never your files.');
   say('  Nothing is sent to anyone but the model maker and the package servers of the job.');
   const start = (await ask('Start? (yes/no) [no]: ')).trim().toLowerCase();
@@ -241,16 +248,64 @@ export async function guide(options) {
   }
 
   const controller = new AbortController();
-  await runOnce({
-    job: job.folder,
-    connector: tool.path,
-    model,
-    moneyStopUsd,
-    pay,
-    key,
-    ...(pay === 'plan' ? { planToken } : {}),
-    outDir,
-    signal: controller.signal,
+  interrupts(() => {
+    say('Stopping the run now. Its containers and networks are being taken away.');
+    controller.abort();
   });
+  const began = now();
+  let usd;
+  const timer = setInterval(() => {
+    const minutes = Math.floor((now() - began) / 60000);
+    const unit = minutes === 1 ? 'minute' : 'minutes';
+    say(usd === undefined ? `Still running: ${minutes} ${unit} so far.` : `Still running: ${minutes} ${unit} so far, $${usd.toFixed(2)} spent.`);
+  }, everyMs);
+  let result;
+  try {
+    result = await runOnce({
+      job: job.folder,
+      connector: tool.path,
+      model,
+      moneyStopUsd,
+      pay,
+      key,
+      ...(pay === 'plan' ? { planToken } : {}),
+      outDir,
+      signal: controller.signal,
+      onProgress: (p) => {
+        if (typeof p?.usd === 'number') usd = p.usd;
+      },
+    });
+  } finally {
+    clearInterval(timer);
+  }
+  if (controller.signal.aborted) {
+    say('The run was stopped. Nothing was sent.');
+    return 130;
+  }
+
+  // SEVEN: the round file, and the page
+  const { record } = result;
+  const round = homeRound({ record, exampleJob: !job.own });
+  const roundFile = join(outDir, 'home-round.json');
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(roundFile, `${JSON.stringify(round, null, 1)}\n`);
+  say(`The record is in: ${outDir}`);
+  say(`The round file of this one run is: ${roundFile}`);
+  say(record.finished ? 'The tool finished the job.' : `The tool did not finish: ${record.why}`);
+  if (record.needsPerson && !key) {
+    say('Nobody reviewed the change: the reviewer is paid by an API key and there was none. The run is not counted as finished, and a person must look.');
+  }
+  const page = await serveResults({ round });
+  try {
+    const opened = await openPage(page.url);
+    if (!opened) say(`The page could not be opened by itself. Open this address in your browser: ${page.url}`);
+    else say(`The page is open at ${page.url}`);
+    say('The page says plainly: your own run, not verified, one job only.');
+    await ask('Press Enter to close the page: ');
+  } finally {
+    await page.close();
+  }
+  // EIGHT
+  say('Results can be sent later. Nothing was sent to anyone.');
   return 0;
 }
