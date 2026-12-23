@@ -51,6 +51,7 @@ test('a full set of records gives a round file the page draws, example for stand
   assert.doesNotThrow(() => scoreRound(out.runs));
   assert.deepEqual(Object.keys(out.runs[0]).filter((k) => ['tool', 'job', 'kind', 'size', 'n', 'finished', 'why', 'modelUsd', 'minutes', 'asks'].includes(k)).length, 10);
   assert.equal(out.reviewerUsd, 0.25);
+  assert.equal(out.spentUsd, 6.25);
   for (const run of out.runs) assert.equal(run.modelUsd, 1.5);
 
   const real = collectRound({ round, recordsDir: folder('real', full({ standIn: false }), [part()]) });
