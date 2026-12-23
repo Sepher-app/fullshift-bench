@@ -1,8 +1,9 @@
 // Driver of Agent Orchestrator, run in the tool's box as /fullshift/driver.mjs.
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { runDriver, outputTail } from './shared.mjs';
+import { runDriver, outputTail, readsAsQuestion } from './shared.mjs';
 
 const TOOL_FOLDER = '/opt/ao/resources/daemon';
 const MAX_EMPTY_WAITS = 5;
@@ -163,7 +164,7 @@ const sameFolder = (a, b) => {
 };
 
 /** `git worktree list --porcelain` read into { worktree: { path, head } | null } or { why }. */
-export function readWorktrees(text, jobFolder) {
+export function readWorktrees(text, jobFolder, taskId = '') {
   const others = [];
   for (const block of String(text ?? '').split(/\r?\n\r?\n/)) {
     const lines = block.split(/\r?\n/);
@@ -173,8 +174,18 @@ export function readWorktrees(text, jobFolder) {
     others.push({ path: p, head });
   }
   if (others.length === 0) return { worktree: null };
+  const named = taskId ? others.filter((o) => path.basename(o.path.replace(/[\\/]+$/, '')) === taskId) : [];
+  if (named.length === 1) return { worktree: named[0] };
   if (others.length > 1) return { why: `more than one worktree besides the job folder: ${others.map((o) => o.path).join(', ')}` };
   return { worktree: others[0] };
+}
+
+/** The paths of all worktrees in `git worktree list --porcelain` besides the job folder. */
+export function otherWorktreePaths(text, jobFolder) {
+  return String(text ?? '')
+    .split(/\r?\n\r?\n/)
+    .map((block) => block.split(/\r?\n/).find((l) => l.startsWith('worktree '))?.slice('worktree '.length))
+    .filter((p) => p && !sameFolder(p, jobFolder));
 }
 
 const leavesFolder = (p) =>
@@ -202,32 +213,135 @@ export function readStatus(text) {
   return { copies, deletes };
 }
 
-async function bringWorktree(run, jobFolder) {
+const STATUS_ARGS = ['status', '--porcelain=v1', '-z', '--untracked-files=all'];
+
+const hashOf = (buf) => createHash('sha256').update(buf).digest('hex');
+
+/** A short text that changes when the file, link or folder at p changes (its content, link target or right to run). */
+export function fingerprint(p) {
+  let st;
+  try {
+    st = fs.lstatSync(p);
+  } catch {
+    return 'missing';
+  }
+  if (st.isSymbolicLink()) return `link:${fs.readlinkSync(p)}`;
+  if (st.isDirectory()) {
+    const parts = fs
+      .readdirSync(p)
+      .filter((n) => n !== '.git')
+      .sort()
+      .map((n) => `${n}=${fingerprint(path.join(p, n))}`);
+    return `dir:${hashOf(parts.join('\n'))}`;
+  }
+  const run = process.platform !== 'win32' && st.mode & 0o111 ? 'x' : '-';
+  return `file:${run}:${hashOf(fs.readFileSync(p))}`;
+}
+
+/** The paths the job folder has changed or not committed now, with what is at each: { path: fingerprint }. */
+export async function noteSetup(run, jobFolder) {
+  const status = await run('git', STATUS_ARGS, { cwd: jobFolder });
+  const noted = {};
+  if (status.code !== 0) return noted;
+  const mine = readStatus(status.stdout);
+  for (const p of [...(mine.copies ?? []), ...(mine.deletes ?? [])]) noted[p] = fingerprint(path.join(jobFolder, p));
+  return noted;
+}
+
+const removeInWay = (to, jobFolder) => {
+  // a file where a parent folder must be goes away
+  let dir = path.dirname(to);
+  const parents = [];
+  while (path.resolve(dir) !== path.resolve(jobFolder) && path.dirname(dir) !== dir) {
+    parents.unshift(dir);
+    dir = path.dirname(dir);
+  }
+  for (const d of parents) {
+    let st = null;
+    try {
+      st = fs.lstatSync(d);
+    } catch {
+      // not there yet
+    }
+    if (st && !st.isDirectory()) fs.rmSync(d, { force: true });
+  }
+};
+
+function copyEntry(from, to, jobFolder) {
+  const st = fs.lstatSync(from);
+  removeInWay(to, jobFolder);
+  let have = null;
+  try {
+    have = fs.lstatSync(to);
+  } catch {
+    // nothing there
+  }
+  if (st.isDirectory()) {
+    if (have && !have.isDirectory()) fs.rmSync(to, { recursive: true, force: true });
+    fs.mkdirSync(to, { recursive: true });
+    for (const name of fs.readdirSync(from)) {
+      if (name !== '.git') copyEntry(path.join(from, name), path.join(to, name), jobFolder);
+    }
+    return;
+  }
+  if (have) fs.rmSync(to, { recursive: true, force: true });
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  if (st.isSymbolicLink()) {
+    fs.symlinkSync(fs.readlinkSync(from), to);
+    return;
+  }
+  fs.copyFileSync(from, to);
+  if (process.platform !== 'win32') fs.chmodSync(to, st.mode & 0o777);
+}
+
+/** Brings the work of the tool's worktree into the job folder and removes every other worktree. */
+export async function bringWorktree(run, jobFolder, { taskId = '', noted = {} } = {}) {
   const listed = await run('git', ['worktree', 'list', '--porcelain'], { cwd: jobFolder });
-  const found = readWorktrees(listed.stdout, jobFolder);
+  const found = readWorktrees(listed.stdout, jobFolder, taskId);
   if (found.why) throw new Error(found.why);
   if (!found.worktree) return;
   const { path: wt, head } = found.worktree;
-  const statusArgs = ['status', '--porcelain=v1', '-z', '--untracked-files=all'];
-  const status = await run('git', statusArgs, { cwd: wt });
+  const status = await run('git', STATUS_ARGS, { cwd: wt });
   if (status.code !== 0) throw new Error(`git status in the worktree failed: ${outputTail(status.stdout + status.stderr, 500)}`);
   const changes = readStatus(status.stdout);
   if (changes.why) throw new Error(changes.why);
-  const mine = readStatus((await run('git', statusArgs, { cwd: jobFolder })).stdout);
+
+  // paths the tool's commits touch
+  const diff = await run('git', ['diff', '--name-only', '--no-renames', '-z', 'HEAD', head], { cwd: jobFolder });
+  const committed = diff.code === 0 ? diff.stdout.split('\0').filter(Boolean) : [];
+  const touched = new Set([...committed, ...changes.copies, ...changes.deletes]);
+
+  const mine = readStatus((await run('git', STATUS_ARGS, { cwd: jobFolder })).stdout);
   const mineChanged = new Set([...(mine.copies ?? []), ...(mine.deletes ?? [])]);
-  for (const p of [...changes.copies, ...changes.deletes]) {
-    if (mineChanged.has(p)) throw new Error(`the job folder has its own change in ${p}, which the tool changed too`);
+  const mineOverruled = [];
+  for (const p of mineChanged) {
+    const hit = [...touched].some((t) => t === p || t.replace(/\/$/, '') === p.replace(/\/$/, '') || p.endsWith('/') && t.startsWith(p));
+    if (!hit) continue;
+    if (Object.hasOwn(noted, p) && noted[p] === fingerprint(path.join(jobFolder, p))) mineOverruled.push(p);
+    else throw new Error(`the job folder has its own change in ${p}, which the tool changed too`);
   }
-  const moved = await run('git', ['merge', '--ff-only', head], { cwd: jobFolder });
+
+  let moved = await run('git', ['merge', '--ff-only', head], { cwd: jobFolder });
+  if (moved.code !== 0 && mineOverruled.length) {
+    // files the setup left are in the way: the tool's version wins
+    for (const p of mineOverruled) {
+      await run('git', ['reset', '-q', 'HEAD', '--', p], { cwd: jobFolder });
+      const tracked = await run('git', ['cat-file', '-e', `HEAD:${p}`], { cwd: jobFolder });
+      if (tracked.code === 0) await run('git', ['checkout', 'HEAD', '--', p], { cwd: jobFolder });
+      else fs.rmSync(path.join(jobFolder, p), { recursive: true, force: true });
+    }
+    moved = await run('git', ['merge', '--ff-only', head], { cwd: jobFolder });
+  }
   if (moved.code !== 0) throw new Error(`the tool's commits cannot be moved forward into the job folder: ${outputTail(moved.stdout + moved.stderr, 500)}`);
-  for (const p of changes.copies) {
-    const to = path.join(jobFolder, p);
-    fs.mkdirSync(path.dirname(to), { recursive: true });
-    fs.copyFileSync(path.join(wt, p), to);
+
+  // deletes first: a path deleted in the index and made again is both D and ??
+  for (const p of changes.deletes) fs.rmSync(path.join(jobFolder, p), { recursive: true, force: true });
+  for (const p of changes.copies) copyEntry(path.join(wt, p), path.join(jobFolder, p), jobFolder);
+
+  for (const other of otherWorktreePaths(listed.stdout, jobFolder)) {
+    const removed = await run('git', ['worktree', 'remove', '--force', other], { cwd: jobFolder });
+    if (removed.code !== 0) throw new Error(`git worktree remove failed: ${outputTail(removed.stdout + removed.stderr, 500)}`);
   }
-  for (const p of changes.deletes) fs.rmSync(path.join(jobFolder, p), { force: true });
-  const removed = await run('git', ['worktree', 'remove', '--force', wt], { cwd: jobFolder });
-  if (removed.code !== 0) throw new Error(`git worktree remove failed: ${outputTail(removed.stdout + removed.stderr, 500)}`);
 }
 
 async function main({ request, ask, run }) {
@@ -239,6 +353,8 @@ async function main({ request, ask, run }) {
 }
 
 async function work({ request, ask, run }) {
+  // What the setup of the job left in the job folder is not the tool's own change.
+  const noted = await noteSetup(run, process.cwd()).catch(() => ({}));
   // `ao serve` starts its server apart and ends by itself once it is ready.
   mustSucceed('ao serve', await run('ao', ['serve', '--json']));
 
@@ -254,7 +370,14 @@ async function work({ request, ask, run }) {
   for (;;) {
     const waited = await run('ao', ['task', 'wait', id, '--until', 'done', '--timeout', '24h', '--json']);
     const next = nextStep(waited.code, waited.stdout, waited.stderr);
-    if (next.step === 'done') return bringWorktree(run, process.cwd());
+    if (next.step === 'done') {
+      const reply = readJson(waited.stdout)?.reply;
+      if (!readsAsQuestion(reply)) return bringWorktree(run, process.cwd(), { taskId: id, noted });
+      const answer = await ask(reply.trim());
+      const sent = await run('ao', ['send', '--session', id, `--message=${answer}`, '--wait', '--timeout', '24h', '--json']);
+      if (sent.code !== 0 && sent.code !== 3) throw new Error(`ao send failed: ${outputTail(sent.stdout + sent.stderr, 500)}`);
+      continue;
+    }
     if (next.step === 'failed') throw new Error(next.why);
     const shown = await run('ao', ['session', 'answer', id, '--json']);
     mustSucceed('ao session answer', shown);
