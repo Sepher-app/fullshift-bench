@@ -89,6 +89,20 @@ test('each connector says how it may be paid, and one that says nothing counts a
   for (const [name, file, expected] of table) assert.equal(await paysOf(file), expected, name);
 });
 
+test('a connector file that cannot be loaded counts as key', async () => {
+  assert.equal(await paysOf(resolve('test', 'stand-ins', 'no-such-connector.mjs')), 'key');
+});
+
+test('a plan run that finished is scored even when the plan limit was seen once on the way', { timeout: 90000 }, async () => {
+  const m = await maker();
+  m.reply({ status: 429, json: { type: 'error', error: { type: 'rate_limit_error', message: 'Claude AI usage limit reached' } } });
+  const result = await run('finish', { upstream: m.url }).promise();
+  assert.equal(result.ended, 'finished');
+  assert.equal(result.record.scored, true);
+  assert.notEqual(result.record.brokenBy, 'plan limit');
+  assert.ok(!('planOpensAt' in result.record) || result.record.planOpensAt == null);
+});
+
 test('a plan run with a key-only connector, or with no plan token, is refused before anything starts', async () => {
   for (const file of [resolve('runner', 'connectors', 'pi.mjs'), boxConnector]) {
     const r = run('finish', { connector: file });
