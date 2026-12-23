@@ -82,6 +82,7 @@ export function collectRound({ round, recordsDir }) {
     model: round.model,
     date: ends.length ? ends[ends.length - 1] : null,
     baseline: round.baseline,
+    moneyStopUsd: round.moneyStopUsd,
     runs,
     reviewerUsd,
     spentUsd: toolUsd + reviewerUsd,

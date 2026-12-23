@@ -478,7 +478,8 @@ async function gradedRun(options, secondTry) {
   const broken = !finished && failures > 0 && box.ended !== 'aborted';
   const machine = box.machine;
   const record = {
-    tool: await connectorName(connector),    job: spec.id,
+    tool: await connectorName(connector),
+    job: spec.id,
     kind: spec.kind,
     size: spec.size,
     n,
