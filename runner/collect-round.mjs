@@ -29,6 +29,7 @@ const money = (n) => (typeof n === 'number' && Number.isFinite(n) ? n : 0);
 /** What the records of an earlier run of a round spent, and which slots they scored. */
 export function readEarlier({ round, dir }) {
   let spentUsd = 0;
+  let planUsd = 0;
   const scoredSlots = new Set();
   for (const file of jsonFiles(dir)) {
     const name = file.split(/[\\/]/).pop();
@@ -39,11 +40,12 @@ export function readEarlier({ round, dir }) {
     if (isPart) {
       spentUsd += money(data.reviewerUsd);
     } else {
-      spentUsd += money(data.modelUsd);
+      if (data.paidBy === 'plan') planUsd += money(data.modelUsd);
+      else spentUsd += money(data.modelUsd);
       if (data.scored === true) scoredSlots.add(data.slot);
     }
   }
-  return { spentUsd, scoredSlots };
+  return { spentUsd, planUsd, scoredSlots };
 }
 
 /** Reads the records and parts in a folder and gives the round file. Refuses a round that is not whole. */

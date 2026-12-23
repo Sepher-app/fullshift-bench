@@ -1,5 +1,6 @@
 // A round: rounds/<name>.json read, checked and planned. Starts nothing.
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readJob } from './job.mjs';
@@ -16,8 +17,21 @@ function refuse(field, why) {
   throw new Error(`The round file field "${field}" ${why}`);
 }
 
+const require = createRequire(import.meta.url);
+
+/** What a connector says pays its runs, read synchronously; a connector that cannot be read counts as key. */
+function connectorPays(tool, connectorOf) {
+  const file = connectorOf ? connectorOf(tool) : resolve(repoRoot, 'runner', 'connectors', `${tool}.mjs`);
+  try {
+    const mod = require(file);
+    return (mod.default ?? mod)?.pays === 'plan' ? 'plan' : 'key';
+  } catch {
+    return 'key';
+  }
+}
+
 /** Reads a round file and refuses a missing or wrong field by its name. */
-export function readRound(file) {
+export function readRound(file, { connectorOf } = {}) {
   const path = resolve(file);
   let data;
   try {
@@ -67,7 +81,21 @@ export function readRound(file) {
       moneyStopUsd[size] = value;
     }
   }
+  const pay = Object.fromEntries(data.tools.map((t) => [t, 'key']));
+  if (data.pay !== undefined) {
+    const given = data.pay;
+    if (given === null || typeof given !== 'object' || Array.isArray(given)) refuse('pay', 'must be an object from tool name to key or plan');
+    for (const [tool, value] of Object.entries(given)) {
+      if (!data.tools.includes(tool)) refuse('pay', `names a tool that is not in tools (${tool})`);
+      if (value !== 'key' && value !== 'plan') refuse('pay', `must be key or plan for the tool ${tool}`);
+      if (value === 'plan' && connectorPays(tool, connectorOf) !== 'plan') {
+        refuse('pay', `gives a plan to the tool ${tool}, whose connector pays key only`);
+      }
+      pay[tool] = value;
+    }
+  }
   return {
+    pay,
     moneyStopUsd,
     name: data.name,
     model: data.model,
@@ -93,7 +121,8 @@ export function stopOf(round, size) {
 }
 
 /** The most one run can cost: the money stop of its size plus the reviewer's most. */
-export function runMaxUsd(round, job) {
+export function runMaxUsd(round, job, tool) {
+  if (tool !== undefined && round.pay?.[tool] === 'plan') return reviewerMaxUsd(round, job);
   return stopOf(round, job.size) + reviewerMaxUsd(round, job);
 }
 
@@ -114,11 +143,14 @@ export function planRound(round) {
   const count = round.jobs.length * T * round.tries;
   const runs = [];
   let maxUsd = 0;
+  let planMaxUsd = 0;
   for (let slot = 0; slot < count; slot++) {
     const k = Math.floor(slot / T);
     const job = round.jobs[Math.floor(k / round.tries)];
-    runs.push({ slot, tool: round.tools[slot % T], job: job.id, size: job.size, n: (k % round.tries) + 1 });
-    maxUsd += runMaxUsd(round, job);
+    const tool = round.tools[slot % T];
+    runs.push({ slot, tool, job: job.id, size: job.size, n: (k % round.tries) + 1 });
+    maxUsd += runMaxUsd(round, job, tool);
+    if (round.pay?.[tool] === 'plan') planMaxUsd += stopOf(round, job.size);
   }
-  return { runs, maxUsd, limitUsd: round.limitUsd, fits: maxUsd <= round.limitUsd };
+  return { runs, maxUsd, planMaxUsd, limitUsd: round.limitUsd, fits: maxUsd <= round.limitUsd };
 }
