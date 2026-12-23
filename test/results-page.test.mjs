@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { homeRound, serveResults } from '../runner/results-page.mjs';
 import { homeNote } from '../site/early.js';
 import { scoreRound } from '../site/score.js';
@@ -74,6 +75,23 @@ test('the home round says your own run, not verified, one job only; the example 
   assert.doesNotMatch(note, /example/i);
   assert.match(homeNote(homeRound({ record, exampleJob: true })), /example/i);
   assert.equal(homeNote(example), null);
+});
+
+test('the round says whether the run was paid by a plan or a key', () => {
+  assert.equal(homeRound({ record: { ...record, paidBy: 'plan' }, exampleJob: false }).runs[0].paidBy, 'plan');
+  assert.equal(homeRound({ record: { ...record, paidBy: 'key' }, exampleJob: false }).runs[0].paidBy, 'key');
+});
+
+test('a site folder given without a closing slash is served as well', async () => {
+  const dir = fileURLToPath(new URL('../site', import.meta.url));
+  const server = await serveResults({ round: homeRound({ record, exampleJob: false }), siteDir: dir });
+  try {
+    const index = await fetch(server.url);
+    assert.equal(index.status, 200);
+    assert.match(await index.text(), /<html/i);
+  } finally {
+    await server.close();
+  }
 });
 
 test('the runs of a home round can be drawn by the scoring', () => {
