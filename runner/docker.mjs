@@ -57,7 +57,7 @@ async function call(args, options) {
     return { code: -1, stdout: '', stderr: String(e.message) };
   }
   const onStop = () => { endTree(child).catch(() => {}); };
-  signal?.addEventListener('abort', onStop, { once: true });
+  signal?.addEventListener('abort', onStop);
   try {
     const result = await toEnd(child);
     await endTree(child);
@@ -106,7 +106,7 @@ export async function buildImage({ file, tag, context, env, buildArgs = {}, retr
         signal?.removeEventListener('abort', done);
         resolve();
       }
-      signal?.addEventListener('abort', done, { once: true });
+      signal?.addEventListener('abort', done);
     });
     if (signal?.aborted) throw stopped();
     try {
