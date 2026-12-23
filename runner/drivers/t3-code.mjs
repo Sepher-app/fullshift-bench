@@ -48,17 +48,32 @@ export function questionFromThread(json) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function main({ request, ask, run, start }) {
-  start('t3', ['serve', '--host', '127.0.0.1'], { cwd: process.cwd() });
   const until = Date.now() + SERVE_WAIT_MS;
-  for (const [label, args] of [['project add', ['project', 'add', '.']], ['thread list', ['thread', 'list', '--json']]]) {
-    for (;;) {
-      const tried = await run('t3', args);
-      if (tried.code === 0) break;
-      if (Date.now() > until) {
-        throw new Error(`t3 ${label} did not work within ${SERVE_WAIT_MS / 1000} seconds: stdout ${outputTail(tried.stdout, 300) || 'empty'}; stderr ${outputTail(tried.stderr, 300) || 'empty'}`);
-      }
-      await sleep(RETRY_MS);
-    }
+  const giveUp = (label, tried) =>
+    new Error(`t3 ${label} did not work within ${SERVE_WAIT_MS / 1000} seconds: stdout ${outputTail(tried.stdout, 300) || 'empty'}; stderr ${outputTail(tried.stderr, 300) || 'empty'}`);
+
+  // project add works without a server and holds the data folder's lock for a moment: finish it before serve starts.
+  for (;;) {
+    const tried = await run('t3', ['project', 'add', '.']);
+    if (tried.code === 0) break;
+    if (Date.now() > until) throw giveUp('project add', tried);
+    await sleep(RETRY_MS);
+  }
+
+  const server = start('t3', ['serve', '--host', '127.0.0.1'], { cwd: process.cwd() });
+  let serverOutput = '';
+  let serverEnded = null;
+  server.stdout?.on('data', (d) => (serverOutput = outputTail(serverOutput + d, 1000)));
+  server.stderr?.on('data', (d) => (serverOutput = outputTail(serverOutput + d, 1000)));
+  server.on('close', (code) => (serverEnded = { code }));
+
+  for (;;) {
+    if (serverEnded) throw new Error(`t3 serve ended by itself with exit ${serverEnded.code}: ${outputTail(serverOutput, 300) || 'no output'}`);
+    const tried = await run('t3', ['thread', 'list', '--json']);
+    if (tried.code === 0) break;
+    if (serverEnded) throw new Error(`t3 serve ended by itself with exit ${serverEnded.code}: ${outputTail(serverOutput, 300) || 'no output'}`);
+    if (Date.now() > until) throw giveUp('thread list', tried);
+    await sleep(RETRY_MS);
   }
 
   const model = process.env.ANTHROPIC_MODEL;

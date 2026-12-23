@@ -37,6 +37,7 @@ function run(mode) {
   fs.mkdirSync(repo, { recursive: true });
   fs.writeFileSync(path.join(state, 'mode.txt'), mode);
   gitIn(repo, 'init', '-b', 'main');
+  gitIn(repo, 'config', 'core.autocrlf', 'false');
   fs.writeFileSync(path.join(repo, '.gitignore'), '*.log\n');
   fs.writeFileSync(path.join(repo, 'a.txt'), 'original\n');
   fs.writeFileSync(path.join(repo, 'gone.txt'), 'to be deleted\n');
