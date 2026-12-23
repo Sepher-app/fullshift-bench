@@ -11,6 +11,7 @@ const TOOL_USER = 'fullshift';
 const connectorFile = process.argv[2];
 const request = process.env.FULLSHIFT_REQUEST ?? '';
 const limitMs = Number(process.env.FULLSHIFT_LIMIT_MS);
+const folderName = process.env.FULLSHIFT_FOLDER ?? process.cwd();
 
 function lookup(name) {
   for (const line of readFileSync('/etc/passwd', 'utf8').split('\n')) {
@@ -39,7 +40,8 @@ if (process.getuid?.() === 0) {
 const module = await import(pathToFileURL(connectorFile).href);
 const record = await runTool({
   connector: module.default,
-  folder: process.cwd(),
+  // the box program stands in '/', never in the job's folder: it names the folder, it does not read from it
+  folder: folderName,
   request,
   limitMs: Number.isFinite(limitMs) ? limitMs : 3600000,
   env,

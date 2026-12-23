@@ -43,9 +43,12 @@ export function createPretendDocker() {
 
   function launch(container, command, vars, workdir) {
     if (!container.running) throw new Error(`Container ${container.name} is not running`);
-    const env = { ...hostEnv(), ...container.env, ...vars };
+    // a fixed Linux PATH of the real container is not the host's PATH: the host's is kept
+    const { PATH: fixedPath, ...rest } = vars;
+    const env = { ...hostEnv(), ...container.env, ...rest };
+    if (fixedPath !== undefined && !fixedPath.startsWith('/')) env.PATH = fixedPath;
     for (const k of Object.keys(env)) env[k] = mapPath(container, env[k]);
-    const program = command[0] === 'node' ? process.execPath : command[0];
+    const program = /^(node|\/usr\/(local\/)?bin\/node)$/.test(command[0]) ? process.execPath : command[0];
     const args = command.slice(1).map((a) => mapPath(container, a));
     const cwd = mapPath(container, workdir ?? container.workdir ?? '/work');
     const child = startProgram(program, args, { cwd, env });
@@ -172,7 +175,9 @@ export function createPretendDocker() {
     exec({ name, command = [], env = {}, workdir, user }) {
       note('exec', { name, command: [...command], env: { ...env }, workdir, ...(user === undefined ? {} : { user }) });
       // a command of the user fullshift is only noted: on the real computer it could end the tester's own programs
-      if (user === 'fullshift') return launch(find(name), ['node', '-e', ''], env, workdir);
+      // (the job's setup and the connector's settings files also run as fullshift and really run here)
+      const endsPrograms = command[0] === 'chmod' || command.some((c) => String(c).includes('process.kill(-1'));
+      if (user === 'fullshift' && endsPrograms) return launch(find(name), ['node', '-e', ''], env, workdir);
       return launch(find(name), command, env, workdir);
     },
     async execToEnd(options) {
