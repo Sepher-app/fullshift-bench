@@ -8,7 +8,7 @@ import { names } from './docker.mjs';
 
 const runnerFolder = dirname(fileURLToPath(import.meta.url));
 const READY_WAIT_MS = 120000;
-const DEFAULT_LIMIT_MS = 90 * 60000;
+export const DEFAULT_LIMIT_MS = 90 * 60000;
 const LOG_WAIT_MS = 10000;
 const POINTS_MARK = 'FULLSHIFT_POINTS ';
 
