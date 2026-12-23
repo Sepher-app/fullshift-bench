@@ -36,7 +36,7 @@ async function go(name, answers, { machineMs, plusMs }) {
   const runOne = async (options) => {
     const slot = options.label.slot;
     calls.push({ slot, mayRetry: options.mayRetry });
-    const record = answers[slot].shift() ?? goodRecord(slot, options.pay);
+    const record = answers[slot]?.shift() ?? goodRecord(slot, options.pay);
     return { record, records: [record] };
   };
   await runRound({
