@@ -17,9 +17,8 @@ const tools = [
   { name: 'Claude Code', file: join(root, 'runner', 'connectors', 'claude-code.mjs'), pinned: /^@anthropic-ai\/claude-code@(\d[^@]*)$/ },
   // OpenCode ends its turn on a plain streamed text, so it must finish.
   { name: 'OpenCode', file: join(root, 'runner', 'connectors', 'opencode.mjs'), pinned: /^@opencode\/cli@(\d[^@]*)$/, mustFinish: true },
-  // Cline never ends on plain text (it waits for its tool submit_and_exit), so it gets a short
-  // time limit and only the version and the counted request are checked.
-  { name: 'Cline', file: join(root, 'runner', 'connectors', 'cline.mjs'), pinned: /^cline@(\d[^@]*)$/, timeLimitMs: 60000 },
+  // Cline ends on its tool submit_and_exit; the pretend model calls it on the first request.
+  { name: 'Cline', file: join(root, 'runner', 'connectors', 'cline.mjs'), pinned: /^cline@(\d[^@]*)$/, mustFinish: true },
 ];
 
 // the real tools ask for a streamed answer, so the stand-in maker must give one
@@ -76,7 +75,7 @@ if (!available) {
             image: images.base,
             networks: [realDocker.names(options.runId).outer],
             mounts: [{ source: join(root, 'test', 'docker'), target: '/maker', readOnly: true }],
-            command: ['node', '/maker/stream-maker-main.mjs'],
+            command: ['node', '/maker/tool-call-maker-main.mjs'],
           });
           const address = await realDocker.addressOf({ name, network: realDocker.names(options.runId).outer });
           options = { ...options, env: { ...options.env, FULLSHIFT_UPSTREAM: `http://${address}:8080` } };
@@ -115,7 +114,7 @@ if (!available) {
       cpSync(join(root, 'test', 'sample-job'), folder, { recursive: true });
       const done = await runOnce({
         job: folder, connector: tool.file, key: KEY, model: MODEL, outDir: join(dir, 'out'), workDir: join(dir, 'work'),
-        docker: dockerWithMaker(images), images, timeLimitMs: tool.timeLimitMs ?? 300000,
+        docker: dockerWithMaker(images), images, timeLimitMs: 300000,
         reviewer: async () => ({ verdict: 'merge', reason: 'Looks right.' }),
       });
 
