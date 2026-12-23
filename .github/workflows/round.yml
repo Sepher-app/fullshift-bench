@@ -1,0 +1,95 @@
+# A round: started by hand, from main only, on GitHub's own machines. One machine for each run.
+# Values a person types reach the shell only through env:. Nothing is published.
+name: Round
+on:
+  workflow_dispatch:
+    inputs:
+      round:
+        description: The name of the round file in rounds/ (without .json)
+        type: string
+        required: true
+      really:
+        description: Type run to make a real round with the key. Anything else is a stand-in round.
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      slots: ${{ steps.plan.outputs.slots }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - id: plan
+        env:
+          ROUND: ${{ inputs.round }}
+        run: |
+          case "$ROUND" in
+            ''|*[!a-z0-9-]*) echo "The round name must be lower case letters, digits and dashes."; exit 1 ;;
+          esac
+          json=$(node bin/fullshift.mjs plan "rounds/$ROUND.json" --json)
+          echo "$json"
+          slots=$(node -e 'console.log(JSON.stringify(JSON.parse(process.argv[1]).slots))' "$json")
+          echo "slots=$slots" >> "$GITHUB_OUTPUT"
+
+  run:
+    needs: plan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: round
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: ${{ fromJSON(needs.plan.outputs.slots) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - env:
+          ROUND: ${{ inputs.round }}
+          SLOT: ${{ matrix.slot }}
+          FULLSHIFT_REALLY: ${{ inputs.really }}
+          ANTHROPIC_API_KEY: ${{ inputs.really == 'run' && secrets.ANTHROPIC_API_KEY || '' }}
+        run: node tools/run-round.mjs "rounds/$ROUND.json" --slots "$SLOT" --out "records/slot-$SLOT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: records-${{ matrix.slot }}
+          path: records
+          if-no-files-found: warn
+
+  collect:
+    needs: run
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: records-*
+          path: records
+      - env:
+          ROUND: ${{ inputs.round }}
+        run: node bin/fullshift.mjs collect "rounds/$ROUND.json" records --out out/round.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: round-file
+          path: out/round.json
