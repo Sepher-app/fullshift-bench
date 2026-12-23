@@ -124,8 +124,9 @@ test('Pi gets models.json with the meter address and no other secret; its packag
     SOME_OTHER: 'real-secret-abc',
   };
   const out = c.files(env);
-  const list = Array.isArray(out) ? out.map((f) => [f.path, f.text ?? f.content]) : Object.entries(out);
-  const hit = list.find(([p]) => p === '.pi/agent/models.json' || p.replaceAll('\\', '/') === '.pi/agent/models.json');
+  assert.ok(!Array.isArray(out), 'files is an object from path to text');
+  const list = Object.entries(out);
+  const hit = list.find(([p]) => p === '.pi/agent/models.json');
   assert.ok(hit, 'models.json is given');
   const models = JSON.parse(hit[1]);
   assert.equal(models.providers.anthropic.baseUrl, 'http://gate.test:8080');

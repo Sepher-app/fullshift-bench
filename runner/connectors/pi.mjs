@@ -22,7 +22,7 @@ export default {
   files(env = {}) {
     const baseUrl = env.ANTHROPIC_BASE_URL;
     const anthropic = baseUrl ? { baseUrl } : {};
-    return [{ path: '.pi/agent/models.json', text: JSON.stringify({ providers: { anthropic } }, null, 2) + '\n' }];
+    return { '.pi/agent/models.json': JSON.stringify({ providers: { anthropic } }, null, 2) + '\n' };
   },
   start({ request, env = {} }) {
     // kept for this run only
