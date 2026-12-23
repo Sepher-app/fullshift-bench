@@ -91,7 +91,9 @@ export function collectRound({ round, recordsDir, really }) {
   for (const run of plan.runs) {
     if (!scoredBySlot.has(run.slot)) {
       const left = unscored.filter((r) => r.slot === run.slot);
-      const reasons = left.map((r) => r.brokenBy ?? r.why).filter(Boolean);
+      const reasons = left.map((r) => (r.brokenBy === 'missing tool'
+        ? (r.why || 'The program of the tool was not found.')
+        : (r.brokenBy ?? r.why))).filter(Boolean);
       const reason = reasons.length ? ` Its record is not scored: ${[...new Set(reasons)].join('; ')}.` : '';
       throw new Error(`Slot ${run.slot} (${run.tool}, ${run.job}, try ${run.n}) has no scored record: it is missing.${reason}`);
     }
