@@ -116,9 +116,12 @@ if (!available) {
 
       assert.notEqual(done.record.ended, 'not found', done.record.why);
       assert.equal(done.record.version, pin[1], 'the record does not hold the pinned version');
-      const meter = done.gate?.meter?.models?.[MODEL];
-      assert.ok(meter, `the meter counted nothing for ${MODEL}: ${JSON.stringify(done.gate)}`);
-      assert.ok(meter.requests >= 1, 'the meter counted no request');
+      const meter = done.gate?.meter;
+      assert.ok(typeof meter?.requests === 'number' && meter.requests >= 1, `the meter counted no request: ${JSON.stringify(done.gate)}`);
+      const usage = meter.models?.[MODEL]?.usage;
+      assert.ok(usage, `the meter counted nothing for ${MODEL}: ${JSON.stringify(done.gate)}`);
+      const tokens = Object.values(usage).reduce((n, v) => n + (typeof v === 'number' ? v : 0), 0);
+      assert.ok(tokens > 0, 'the meter counted no tokens for the model');
       assert.ok(!JSON.stringify(done.record).includes(KEY), 'the made-up key is in the record');
       assert.deepEqual(await leftOf(done.runId), [], `something of run ${done.runId} is left`);
     });
