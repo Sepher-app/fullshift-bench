@@ -6,6 +6,7 @@ import { startProgram, endTree } from './process.mjs';
 
 const TAIL_CHARS = 2000;
 const KEEP_CHARS = 20000;
+const MAX_STDOUT_CHARS = 16 * 1024 * 1024;
 
 /** The input line is a JSON string: gives its text, throws for anything else. */
 export function parseInputLine(line) {
@@ -97,14 +98,33 @@ export function runDriver(main, { toolFolder } = {}) {
         reject(e);
         return;
       }
-      let stdout = '';
+      const pieces = [];
+      let size = 0;
+      let tooLong = false;
       let stderr = '';
-      child.stdout.on('data', (d) => (stdout = outputTail(stdout + d, KEEP_CHARS)));
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
+      child.stdout.on('data', (d) => {
+        if (tooLong) return;
+        size += d.length;
+        if (size > MAX_STDOUT_CHARS) {
+          tooLong = true;
+          pieces.length = 0;
+          endTree(child).catch(() => {});
+          return;
+        }
+        pieces.push(d);
+      });
       child.stderr.on('data', (d) => (stderr = outputTail(stderr + d, KEEP_CHARS)));
       child.on('error', (e) => reject(e));
       child.on('close', (code) => {
         children.delete(child);
-        const tail = outputTail(`${stdout}${stderr}`, TAIL_CHARS);
+        if (tooLong) {
+          reject(new Error(`${program} printed more than 16 MB on stdout, which is too long to read`));
+          return;
+        }
+        const stdout = pieces.join('');
+        const tail = outputTail(`${outputTail(stdout, TAIL_CHARS)}${stderr}`, TAIL_CHARS);
         if (tail) process.stderr.write(`[${program}] ${tail}\n`);
         resolve({ code, stdout, stderr });
       });

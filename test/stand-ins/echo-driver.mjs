@@ -16,6 +16,16 @@ runDriver(async ({ request, ask, start, run }) => {
     writeFileSync(process.env.ECHO_STATE, JSON.stringify(state));
     return;
   }
+  if (request === 'big') {
+    // A JSON reply of 200000 letters of more than one byte, written in odd-sized pieces.
+    const code =
+      "const s=JSON.stringify({reply:'é€😀'.repeat(50000).slice(0,200000)});" +
+      'const b=Buffer.from(s);for(let i=0;i<b.length;i+=7001)process.stdout.write(b.subarray(i,i+7001));';
+    const out = (await run('node', ['-e', code])).stdout;
+    state.big = JSON.parse(out).reply === 'é€😀'.repeat(50000).slice(0, 200000);
+    writeFileSync(process.env.ECHO_STATE, JSON.stringify(state));
+    return;
+  }
   if (request === 'fail') throw new Error('the server broke');
   state.answer = await ask(`you said ${request}`);
   writeFileSync(process.env.ECHO_STATE, JSON.stringify(state));
