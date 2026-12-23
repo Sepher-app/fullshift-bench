@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 // fullshift run <job folder> --connector <name or file> [--money <usd>] [--model <id>] [--out <folder>]
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,7 +14,7 @@ import { openFile, sealFolder, secretFrom } from '../runner/seal.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const UPSTREAM = 'https://api.anthropic.com';
-const REVIEW_MODEL = 'claude-opus-5-5';
+const REVIEW_MODEL = 'claude-opus-5-6';
 
 const USAGE = `How to use it:
   fullshift run <job folder> --connector <name or file> [--money <usd>] [--model <id>] [--out <folder>]
@@ -269,7 +269,7 @@ async function guideCommand() {
   const { createInterface } = await import('node:readline');
   const { spawn } = await import('node:child_process');
   const { Writable } = await import('node:stream');
-  const { guide } = await import('../runner/guide.mjs');
+  const { guide, listenForInterrupt } = await import('../runner/guide.mjs');
   let muted = false;
   const output = new Writable({
     write(chunk, _enc, done) {
@@ -278,11 +278,18 @@ async function guideCommand() {
     },
   });
   const rl = createInterface({ input: process.stdin, output, terminal: true });
+  // When the input ends, a question waiting gets no text at all, and the guide stops in plain words.
   const question = (text, hidden) =>
     new Promise((res) => {
       process.stdout.write(text);
       muted = hidden;
+      const ended = () => {
+        muted = false;
+        res(undefined);
+      };
+      rl.once('close', ended);
       rl.question('', (answer) => {
+        rl.off('close', ended);
         muted = false;
         if (hidden) process.stdout.write('\n');
         res(answer);
@@ -328,6 +335,9 @@ async function guideCommand() {
     openPage,
     env: process.env,
     now: Date.now,
+    reviewModel: REVIEW_MODEL,
+    // in a terminal Ctrl+C comes as the event SIGINT of the readline interface, not of the process
+    interrupts: listenForInterrupt({ readline: rl }),
   });
   rl.close();
   process.exit(code);

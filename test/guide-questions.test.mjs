@@ -4,7 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { guide } from '../runner/guide.mjs';
+import { EventEmitter } from 'node:events';
+import { guide, listenForInterrupt } from '../runner/guide.mjs';
+import { homeRound } from '../runner/results-page.mjs';
+import { readJob } from '../runner/job.mjs';
+import { reviewerMaxUsd } from '../runner/round.mjs';
 
 const KEY = 'sk-ant-api03-' + 'k'.repeat(30);
 const TOKEN = 'sk-ant-oat01-' + 't'.repeat(30);
@@ -166,4 +170,142 @@ test('an empty answer or no at the start question never starts the run', async (
     assert.equal(await guide(t.options), 0, last);
     assert.equal(t.calls.length, 0, last);
   }
+});
+
+// A made-up readline that gives only the event SIGINT, as a terminal in raw mode does.
+function fakeTerminal() {
+  const readline = new EventEmitter();
+  const proc = new EventEmitter();
+  return { readline, proc, interrupts: listenForInterrupt({ readline, proc }) };
+}
+const hang = () => new Promise(() => {});
+
+test('Ctrl+C at a question, heard only as the readline event SIGINT, ends the guide with 130 and starts nothing', async () => {
+  const t = await setup({ answers: [''], env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } });
+  const term = fakeTerminal();
+  let count = 0;
+  const first = t.options.ask;
+  t.options.ask = (q) => (++count === 3 ? (setTimeout(() => term.readline.emit('SIGINT'), 10), hang()) : first(q));
+  t.options.interrupts = term.interrupts;
+  assert.equal(await guide(t.options), 130);
+  assert.equal(t.calls.length, 0);
+  assert.match(text(t.said), /stopped/i);
+  assert.equal(term.readline.listenerCount('SIGINT') + term.proc.listenerCount('SIGINT'), 0, 'it stops listening');
+});
+
+test('Ctrl+C during the run aborts once and the guide waits until the run has taken everything away', async () => {
+  const t = await setup({ answers: ['', '', '', '', '', 'yes'], env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } });
+  const term = fakeTerminal();
+  t.options.interrupts = term.interrupts;
+  let aborts = 0;
+  let cleaned = false;
+  t.options.runOnce = (o) => new Promise((resolve) => {
+    o.signal.addEventListener('abort', () => {
+      aborts += 1;
+      setTimeout(() => { cleaned = true; resolve({ record: { finished: false }, records: [] }); }, 30);
+    });
+    setTimeout(() => { term.readline.emit('SIGINT'); term.proc.emit('SIGINT'); term.readline.emit('SIGINT'); }, 10);
+  });
+  assert.equal(await guide(t.options), 130);
+  assert.equal(aborts, 1);
+  assert.equal(cleaned, true, 'it did not return before the run was over');
+});
+
+test('Ctrl+C at the closed page ends with 130 and closes the page', async () => {
+  const t = await setup({ answers: ['', '', '', '', '', 'yes'], env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } });
+  const term = fakeTerminal();
+  t.options.interrupts = term.interrupts;
+  let url;
+  t.options.openPage = async (u) => { url = u; return true; };
+  const first = t.options.ask;
+  t.options.ask = (q) => (/press enter/i.test(q) ? (setTimeout(() => term.readline.emit('SIGINT'), 10), hang()) : first(q));
+  assert.equal(await guide(t.options), 130);
+  await assert.rejects(fetch(url), 'the page is closed');
+  assert.match(text(t.said), /not sent to anyone/i);
+});
+
+test('a run that fails is one plain line, with no stack and no key or token in it', async () => {
+  const t = await setup({
+    answers: ['pi', '', '', '', 'yes'],
+    env: { ANTHROPIC_API_KEY: KEY },
+    run: async () => { throw new Error(`The box broke with ${KEY} inside\n    at somewhere (file.mjs:1:1)`); },
+  });
+  assert.equal(await guide(t.options), 1);
+  const out = text(t.said);
+  assert.ok(!out.includes(KEY));
+  assert.ok(!/\n\s+at /.test(out) && !/file\.mjs/.test(out));
+  assert.equal(t.said.filter((l) => /box broke/.test(l)).length, 1);
+  assert.match(out, /not sent to anyone/i);
+});
+
+test('the summary says apart what the tool, the reviewer and the key can cost, and that the tool can go over its stop', async () => {
+  const job = readJob(join(process.cwd(), 'jobs', 'example-twice'));
+  const review = reviewerMaxUsd({ reviewModel: 'claude-opus-5-6' }, job);
+  const both = { CLAUDE_CODE_OAUTH_TOKEN: TOKEN, ANTHROPIC_API_KEY: KEY };
+  const cases = [
+    { env: both, answers: ['', '', '', '', '', 'no', 'yes'], key: false },
+    { env: both, answers: ['', '', '', '', '', 'yes', 'yes'], key: true, sum: review },
+    { env: { ANTHROPIC_API_KEY: KEY }, answers: ['pi', '', '', '', 'yes'], key: true, sum: 5 + review },
+  ];
+  for (const c of cases) {
+    const t = await setup({ answers: c.answers, env: c.env });
+    await guide(t.options);
+    const out = text(t.said);
+    assert.match(out, /a little over/i);
+    assert.match(out, /Most the tool may use: \$5\b/);
+    if (c.key) {
+      assert.ok(out.includes(`Most the reviewer may use: $${review.toFixed(2)}, with the model claude-opus-5-6`), out);
+      assert.ok(out.includes(`The most that can go on your API key: $${c.sum.toFixed(2)}`), out);
+    } else {
+      assert.ok(!/most the reviewer may use/i.test(out));
+      assert.match(out, /nobody will review/i);
+    }
+  }
+});
+
+test('a key found in the environment is given to the reviewer only after a yes, default no', async () => {
+  for (const [last, gets] of [['', false], ['no', false], ['yes', true]]) {
+    const t = await setup({ answers: ['', '', '', '', '', last, 'yes'], env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN, ANTHROPIC_API_KEY: KEY } });
+    await guide(t.options);
+    assert.equal(t.calls.length, 1, last);
+    assert.equal(t.calls[0].key, gets ? KEY : undefined, `answer "${last}"`);
+    assert.ok(t.asked.find((q) => /may the reviewer use/i.test(q)).includes('[no]'));
+  }
+  // a key chosen as what pays is not asked about
+  const t = await setup({ answers: ['pi', '', '', '', 'yes'], env: { ANTHROPIC_API_KEY: KEY } });
+  await guide(t.options);
+  assert.ok(!t.asked.some((q) => /may the reviewer use/i.test(q)));
+});
+
+test('input that ends stops the guide in plain words and starts nothing; an empty secret is asked three times at most', async () => {
+  for (const [name, mutate] of [
+    ['a question', (o) => { o.ask = async () => undefined; }],
+    ['a hidden question', (o) => { o.askHidden = async () => undefined; }],
+  ]) {
+    const t = await setup({ answers: ['pi', '', '', ''] });
+    mutate(t.options);
+    const code = await guide(t.options);
+    assert.equal(code, 1, name);
+    assert.equal(t.calls.length, 0, name);
+    assert.match(text(t.said), /input ended/i, name);
+    assert.ok(!/undefined/.test(text(t.said)), name);
+  }
+  const t = await setup({ answers: ['pi', '', '', ''] });
+  await guide(t.options);
+  assert.equal(t.askedHidden.length, 3, 'an empty secret is asked three times and then given up');
+  assert.equal(t.calls.length, 0);
+});
+
+test('the summary names what is reached to build the box, and the end never says that nothing was sent', async () => {
+  const t = await setup({ answers: ['', '', '', '', '', 'yes'], env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } });
+  await guide(t.options);
+  const out = text(t.said);
+  assert.match(out, /Docker, npm, Debian and the download pages of the tools/);
+  assert.match(out, /result was not sent to anyone/i);
+  assert.ok(!/nothing was sent/i.test(out));
+});
+
+test('the round file of a home run counts the money of the reviewer too when the record holds it', async () => {
+  assert.equal(homeRound({ record: { tool: 'x', modelUsd: 0.5, reviewerUsd: 0.25 }, exampleJob: true }).spentUsd, 0.75);
+  assert.equal(homeRound({ record: { tool: 'x', modelUsd: 0.5 }, exampleJob: true }).spentUsd, 0.5);
 });

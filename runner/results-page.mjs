@@ -37,7 +37,7 @@ export function homeRound({ record, exampleJob }) {
     date: record.end ?? null,
     baseline: record.tool,
     needsPerson: record.needsPerson ? 1 : 0,
-    spentUsd: record.modelUsd ?? 0,
+    spentUsd: (Number(record.modelUsd) || 0) + (Number(record.reviewerUsd) || 0),
     runs: [run],
   };
 }
