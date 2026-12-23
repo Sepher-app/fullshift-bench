@@ -1,0 +1,90 @@
+// The records of a round put together into the round file the page reads. Computes no score and no place.
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { planRound } from './round.mjs';
+import { scoreRound } from '../site/score.js';
+
+const PAGE_FIELDS = ['tool', 'job', 'kind', 'size', 'n', 'finished', 'why', 'modelUsd', 'minutes', 'asks'];
+
+function jsonFiles(dir) {
+  const found = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) found.push(...jsonFiles(path));
+    else if (entry.isFile() && entry.name.endsWith('.json')) found.push(path);
+  }
+  return found.sort();
+}
+
+function readJson(file) {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    throw new Error(`The file cannot be read as JSON: ${file}`);
+  }
+}
+
+const money = (n) => (typeof n === 'number' && Number.isFinite(n) ? n : 0);
+
+/** Reads the records and parts in a folder and gives the round file. Refuses a round that is not whole. */
+export function collectRound({ round, recordsDir }) {
+  const plan = planRound(round);
+  const bySlot = new Map(plan.runs.map((run) => [run.slot, run]));
+  const records = [];
+  const parts = [];
+  for (const file of jsonFiles(recordsDir)) {
+    const name = file.split(/[\\/]/).pop();
+    const data = readJson(file);
+    if (name.startsWith('round-part-')) {
+      if (data?.round !== round.name) throw new Error(`The part ${file} is from another round (${data?.round}), not ${round.name}.`);
+      parts.push(data);
+    } else if (data && typeof data === 'object' && 'runId' in data && 'slot' in data) {
+      if (data.round !== round.name) throw new Error(`The record of slot ${data.slot} (${file}) is from another round (${data.round}), not ${round.name}.`);
+      records.push({ ...data, file });
+    }
+  }
+
+  const scoredBySlot = new Map();
+  const unscored = [];
+  for (const record of records) {
+    const planned = bySlot.get(record.slot);
+    if (!planned) throw new Error(`The record ${record.file} is for slot ${record.slot}, which is not in the plan of round ${round.name}.`);
+    if (record.tool !== planned.tool || record.job !== planned.job || record.n !== planned.n) {
+      throw new Error(`The record for slot ${record.slot} (${record.file}) is of ${record.tool} / ${record.job} / ${record.n}, but the plan has ${planned.tool} / ${planned.job} / ${planned.n} there.`);
+    }
+    if (record.scored !== true) {
+      unscored.push(record);
+      continue;
+    }
+    if (scoredBySlot.has(record.slot)) throw new Error(`Slot ${record.slot} has two scored records: ${scoredBySlot.get(record.slot).file} and ${record.file}.`);
+    scoredBySlot.set(record.slot, record);
+  }
+  for (const run of plan.runs) {
+    if (!scoredBySlot.has(run.slot)) throw new Error(`Slot ${run.slot} (${run.tool}, ${run.job}, try ${run.n}) has no scored record: it is missing.`);
+  }
+
+  const scored = plan.runs.map((run) => scoredBySlot.get(run.slot));
+  const runs = scored.map((r) => Object.fromEntries(PAGE_FIELDS.map((k) => [k, r[k] ?? null])));
+  try {
+    scoreRound(runs);
+  } catch (e) {
+    throw new Error(`The runs of round ${round.name} cannot be drawn: ${e.message}`);
+  }
+
+  const reviewerUsd = parts.reduce((sum, p) => sum + money(p.reviewerUsd), 0);
+  const toolUsd = [...scored, ...unscored].reduce((sum, r) => sum + money(r.modelUsd), 0);
+  const ends = scored.map((r) => r.end).filter((e) => typeof e === 'string').sort();
+  return {
+    example: ![...scored, ...unscored].every((r) => r.standIn === false),
+    name: round.name,
+    model: round.model,
+    date: ends.length ? ends[ends.length - 1] : null,
+    baseline: round.baseline,
+    runs,
+    reviewerUsd,
+    spentUsd: toolUsd + reviewerUsd,
+    needsPerson: scored.filter((r) => r.needsPerson).length,
+    unscored: unscored.length,
+    unscoredRuns: unscored.map(({ file, ...r }) => r),
+  };
+}

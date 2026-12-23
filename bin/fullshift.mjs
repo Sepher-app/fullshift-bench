@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // fullshift run <job folder> --connector <name or file> [--money <usd>] [--model <id>] [--out <folder>]
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +17,7 @@ const REVIEW_MODEL = 'claude-opus-5-5';
 const USAGE = `How to use it:
   fullshift run <job folder> --connector <name or file> [--money <usd>] [--model <id>] [--out <folder>]
   fullshift plan <round file> [--json]
+  fullshift collect <round file> <records folder> --out <file>
 
   <job folder>   a job made by collect-job
   --connector    a name from runner/connectors (such as claude-code) or the path of a connector file
@@ -104,7 +105,35 @@ function planCommand(argv) {
   process.exit(0);
 }
 
+// fullshift collect <round file> <records folder> --out <file>: no key, no Docker, writes only --out.
+async function collectCommand(argv) {
+  const i = argv.indexOf('--out');
+  const out = i >= 0 ? argv[i + 1] : undefined;
+  const rest = i >= 0 ? [...argv.slice(0, i), ...argv.slice(i + 2)] : argv;
+  if (!out || out.startsWith('--')) usageError('--out needs a file.');
+  if (rest.length !== 2 || rest.some((a) => a.startsWith('--'))) usageError('Give one round file and one records folder.');
+  let round;
+  try {
+    round = readRound(rest[0]);
+  } catch (e) {
+    process.stderr.write(`${e.message}\n`);
+    process.exit(2);
+  }
+  const { collectRound } = await import('../runner/collect-round.mjs');
+  try {
+    const file = collectRound({ round, recordsDir: resolve(rest[1]) });
+    mkdirSync(dirname(resolve(out)), { recursive: true });
+    writeFileSync(resolve(out), `${JSON.stringify(file, null, 1)}\n`);
+    process.stdout.write(`Round file: ${resolve(out)}${file.example ? ' (an example: not every run is from a real tool)' : ''}\n`);
+    process.exit(0);
+  } catch (e) {
+    process.stderr.write(`${e.message}\n`);
+    process.exit(1);
+  }
+}
+
 if (process.argv[2] === 'plan') planCommand(process.argv.slice(3));
+if (process.argv[2] === 'collect') await collectCommand(process.argv.slice(3));
 
 const args = parse(process.argv.slice(2));
 const jobFolder = resolve(args.job);
