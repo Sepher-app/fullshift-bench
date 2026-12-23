@@ -9,6 +9,10 @@ Cost is an estimate: tokens at list price, paid by a Claude plan. A failed try i
 | 3. Grader | 22 Dec 2026 | 0.5.3 | 99 min | $4.09 | 1 | 1 | 4040b96 |
 | 4. Job collector | 22 Dec 2026 | 0.5.3 | 83 min | $3.08 | 2 | 0 | 48bd544 |
 | 5. One run in a closed box | 22 and 23 Dec 2026 | 0.5.3 | about 7.5 h, the paused night left out | $17.28 | 12 | 20 | d4241a7 |
+| 7, first part. Each tool in its own box, and Pi | 23 Dec 2026 | 0.5.3 | about 2 h | $4.67 | 5 | 1 | 8b829da |
+| 7, second part. OpenCode and Cline | 23 Dec 2026 | 0.5.3 | 73 min | $2.67 | 6 | 2 | 13d8c89 |
+| 7b. One run on a Claude plan | 23 Dec 2026 | 0.5.3 | about 1 h 40 min | $3.35 | 7 | 3 | fcc22fa |
+| 6. A round | 23 Dec 2026 | 0.5.3 | about 5.5 h | $6.99 | 10 | 5 | 312c7d4 |
 
 ## Notes
 
@@ -30,3 +34,15 @@ Cost is an estimate: tokens at list price, paid by a Claude plan. A failed try i
 - GitHub's tests failed once and passed once on the same code. The cause was real: the gate said it was ready before it could be stopped safely, and its cost record was lost.
 
 Sepher's engine also stopped by itself several times and was started again by the next command. That was reported and is fixed in its code too. The goal was paused by hand for one night.
+
+**Goal 7, first part.** The hand steps were three extra tasks, one yes to change an existing test and the yes to land. Reading the code found two gaps: a request that Pi refuses would have left it hanging until its time limit, and Claude Code could have updated itself in the middle of a round. Running the real tools on GitHub with a pretend model found that Pi never started, because two parts of our code wrote its settings in different forms.
+
+**Goal 7, second part.** Built beside goal 6. The hand steps were one extra task, four answers about tests and checks, and the yes to land. The extra task came from watching the real Cline: it ends only when the model calls its own finishing tool, so the pretend model had to call it.
+
+**Goal 7b.** The plan's real token never enters the tool's box, and a test looks for it everywhere after a run. The hand steps were five answers, one extra task and the yes to land. The last task was taken out again by Sepher because the full tests failed. The cause was an older test of ours: it starts eleven programs and had six seconds, too short on a busy computer. It has a minute now, and what it checks did not change. The model that reviews a finished job is still paid by the key.
+
+**Goal 6.** The hand steps were six extra tasks, one answer, ending a stuck test, starting the goal again after Sepher's engine had stopped three times in ten minutes, and joining the goal by hand with goal 7b, which had changed the same six files. Building both at the same time caused that last one.
+
+- As first built, no real round could have started: it added up the highest cost of every run, about $1,000 for a small round. A round can now set lower money stops, the same for every tool.
+- Files uploaded by a public project can be downloaded by anyone. A real round now uploads only encrypted files.
+- A test that starts programs cannot end them inside Sepher's own container on Windows, so it hung for 20 minutes. Run outside it, the test found a real fault: the round did not say why a tool was missing.
