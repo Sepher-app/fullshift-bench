@@ -41,6 +41,7 @@ const refusals = [
   ['another model', [made('a'), made('b', { model: 'm-2' })], /model/i, ['m-1', 'm-2']],
   ['another review model', [made('a'), made('b', { reviewModel: 'r-2' })], /review/i, ['r-1', 'r-2']],
   ['other money stop', [made('a'), made('b', { moneyStopUsd: { S: 5, M: 10, L: 60 } })], /money/i, ['M', '20', '10']],
+  ['other money stop as plain numbers', [made('a', { moneyStopUsd: 100 }), made('b', { moneyStopUsd: 200 })], /money/i, ['100', '200']],
   ['another baseline', [made('a'), made('b', { baseline: 'base-2' })], /baseline/i, ['base-1', 'base-2']],
   ['a job in two rounds', [made('a'), made('b', {}, { prefix: 'a' })], /job/i, ['a-job-0', 'a', 'b']],
   ['two rounds with the same name', [made('a'), made('a', {}, { prefix: 'other' })], /name|twice|same/i, ['a']],
