@@ -26,7 +26,7 @@ const limitRecord = (slot, opensAt) => ({ slot, paidBy: 'plan', modelUsd: 3, sco
 const goodRecord = (slot, pay) => ({ slot, paidBy: pay, modelUsd: 0.1, scored: true });
 
 // answers[slot] is a list: the record each run of that slot gives, in turn
-async function go(name, answers, { machineMs, plusMs }) {
+async function go(name, answers, { machineMs, plusMs, gradeLimitMs = 10 * MIN }) {
   const { runRound } = await import('../runner/run-round.mjs');
   const round = await makeRound(name);
   const outDir = join(scratch, `${name}-out`);
@@ -50,7 +50,7 @@ async function go(name, answers, { machineMs, plusMs }) {
     runOne,
     machineMs,
     timeLimitMs: 30 * MIN,
-    gradeLimitMs: 10 * MIN,
+    gradeLimitMs,
     now: () => clock,
     wait: async (ms) => {
       waits.push(ms);
@@ -83,6 +83,16 @@ test('a plan limit that opens too late leaves that slot and the later plan slots
     assert.ok(m.why.includes(opens), m.why);
     assert.ok(m.why.includes(String(m.slot)), m.why);
   }
+});
+
+test('without a grading limit given, the grader\'s own 90 minutes count in the wait check', async () => {
+  const opens = new Date(START + 60 * MIN).toISOString();
+  // 60 + 30 + 90 = 180 min does not fit in 179 min
+  const late = await go('default-late', { 0: [limitRecord(0, opens)] }, { machineMs: 179 * MIN, gradeLimitMs: null });
+  assert.deepEqual(late.waits, []);
+  assert.deepEqual(late.part.missing.map((m) => m.slot), [0, 2]);
+  const fits = await go('default-fits', { 0: [limitRecord(0, opens)] }, { machineMs: 180 * MIN, gradeLimitMs: null });
+  assert.deepEqual(fits.waits, [60 * MIN]);
 });
 
 test('a plan limit without a known opening time leaves the slots missing and says it is not known', async () => {
