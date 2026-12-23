@@ -1,4 +1,4 @@
-﻿// The guide: what `fullshift` with no arguments does in a terminal. Everything it touches is given
+// The guide: what `fullshift` with no arguments does in a terminal. Everything it touches is given
 // to it as functions, so it can be tested with no terminal, no Docker and no child program.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';

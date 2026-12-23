@@ -1,4 +1,4 @@
-﻿import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isCodeHost, isPlainHostName } from './host-lists.mjs';
 import { linksLeadingOutside } from './links.mjs';
