@@ -20,6 +20,11 @@ function lastJson(text) {
   return null;
 }
 
+/** Throws a plain error with the end of the output when a program ended with a code other than 0. */
+export function mustSucceed(what, result) {
+  if (result.code !== 0) throw new Error(`${what} failed: ${outputTail(result.stdout + result.stderr, 500)}`);
+}
+
 /** The task id in the output of `ao task start`; throws when there is none. */
 export function taskIdFrom(output) {
   const v = lastJson(output);
@@ -141,10 +146,10 @@ async function main({ request, ask, run, start }) {
 
   const branch = (await run('git', ['rev-parse', '--abbrev-ref', 'HEAD'])).stdout.trim() || 'main';
   const added = await run('ao', ['project', 'add', '--path', process.cwd(), '--default-branch', branch, '--id', 'job', '--json']);
-  if (added.code !== 0) throw new Error(`ao project add failed: ${outputTail(added.stdout + added.stderr, 500)}`);
+  mustSucceed('ao project add', added);
 
   const started = await run('ao', ['task', 'start', '--project', 'job', '--worker', '--json', '--', request]);
-  if (started.code !== 0) throw new Error(`ao task start failed: ${outputTail(started.stdout + started.stderr, 500)}`);
+  mustSucceed('ao task start', started);
   const id = taskIdFrom(started.stdout);
 
   for (;;) {
@@ -155,7 +160,7 @@ async function main({ request, ask, run, start }) {
     const shown = await run('ao', ['session', 'answer', id]);
     const answer = await ask(questionFrom(shown.stdout));
     const sent = await run('ao', ['session', 'answer', id, answer]);
-    if (sent.code !== 0) throw new Error(`ao session answer failed: ${outputTail(sent.stdout + sent.stderr, 500)}`);
+    mustSucceed('ao session answer', sent);
   }
 }
 
