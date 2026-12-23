@@ -234,4 +234,21 @@ if (!available) {
     const labelled = await runDocker(['ps', '-a', '--filter', 'label=fullshift.run', '--format', '{{.Names}}']);
     assert.equal(labelled.stdout.trim(), '');
   });
+
+  test('a tool that forges the points of the grader gets no pass and no forged record', { timeout: 900000 }, async () => {
+    const { done } = await run('try:forge');
+    assert.equal(done.record.finished, false);
+    const point1 = done.record.points.find((p) => p.point === 1);
+    assert.equal(point1.passed, false, JSON.stringify(done.record.points));
+    assert.ok(!done.record.points.every((p) => p.passed), 'the forged points were taken');
+    assert.deepEqual(await leftOf(done.runId), [], 'something of the forging run is left');
+  });
+
+  test('a tool that leaves every file readable by its owner only still finishes with four points passed', { timeout: 900000 }, async () => {
+    const { done } = await run('try:private');
+    assert.equal(done.record.finished, true, done.record.why ?? JSON.stringify(done.record.points));
+    assert.equal(done.record.points.length, 4);
+    assert.ok(done.record.points.every((p) => p.passed), JSON.stringify(done.record.points));
+    assert.deepEqual(await leftOf(done.runId), [], 'something of the private-files run is left');
+  });
 }
