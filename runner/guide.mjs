@@ -354,8 +354,14 @@ async function guideBody(options, ctx, hide) {
     say(usd === undefined ? `Still running: ${minutes} ${unit} so far.` : `Still running: ${minutes} ${unit} so far, $${usd.toFixed(2)} spent.`);
   }, everyMs);
   let result;
+  let buildSaid = false;
   try {
     result = await runOnce({
+      onBuild: () => {
+        if (buildSaid) return;
+        buildSaid = true;
+        say('Building the box for the tool. The first time takes some minutes.');
+      },
       job: job.folder,
       connector: tool.path,
       model,

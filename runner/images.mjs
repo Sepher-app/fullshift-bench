@@ -62,7 +62,7 @@ export function toolTag(dockerfileText, packages = [], downloads = []) {
   return `fullshift-tool-${hash(`${dockerfileText}${extra}`)}`;
 }
 
-export async function imagesForRun(connectorFile, { docker, root, onBuild } = {}) {
+export async function imagesForRun(connectorFile, { docker, root, onBuild, signal } = {}) {
   const mod = await import(pathToFileURL(connectorFile).href);
   const packages = checkPackages((mod.default ?? mod).packages);
   const downloads = checkDownloads((mod.default ?? mod).downloads);
@@ -77,10 +77,16 @@ export async function imagesForRun(connectorFile, { docker, root, onBuild } = {}
     wanted.push({ tag: tool, file: toolFile, buildArgs });
   }
   wanted.push({ tag: GATE_IMAGE, file: join(root, 'docker', 'gate.Dockerfile') });
+  const stopped = () => {
+    if (signal?.aborted) throw new Error('The image build was stopped');
+  };
   for (const { tag, file, buildArgs } of wanted) {
+    stopped();
     if (await docker.hasImage({ tag })) continue;
+    stopped();
     if (onBuild) onBuild(tag);
-    await docker.buildImage({ file, tag, context: root, ...(buildArgs ? { buildArgs } : {}) });
+    await docker.buildImage({ file, tag, context: root, ...(buildArgs ? { buildArgs } : {}), ...(signal ? { signal } : {}) });
+    stopped();
   }
   return { tool, base, gate: GATE_IMAGE };
 }
