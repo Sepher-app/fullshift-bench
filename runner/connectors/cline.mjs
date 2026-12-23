@@ -3,6 +3,7 @@
 
 export default {
   name: 'cline',
+  pays: 'key', // plan only for a tool that starts the unchanged Claude Code
   packages: ['cline@3.0.77'],
   files(env = {}) {
     const baseUrl = env.ANTHROPIC_BASE_URL;

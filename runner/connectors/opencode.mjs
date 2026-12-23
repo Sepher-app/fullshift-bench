@@ -3,6 +3,7 @@
 
 export default {
   name: 'opencode',
+  pays: 'key', // plan only for a tool that starts the unchanged Claude Code
   packages: ['@opencode/cli@2.6.7'],
   files(env = {}) {
     const base = String(env.ANTHROPIC_BASE_URL ?? '').replace(/\/+$/, '');
