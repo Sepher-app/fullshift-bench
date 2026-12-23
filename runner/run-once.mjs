@@ -343,6 +343,7 @@ export async function runBox({
     else if (aborted) ended = 'aborted';
     else if (timeStopped) ended = 'time limit';
     else ended = toolRecord?.ended ?? 'crashed';
+    if (!moneyStopped && !timeStopped && !aborted) await openOwnerOnlyFiles(docker, n.tool);
   } catch (e) {
     if (e instanceof RunAborted) ended = 'aborted';
     else failure = e;
@@ -376,6 +377,22 @@ export async function runBox({
   }
   if (failure) throw failure;
   return { runId, tool: toolRecord, gate: gateRecord, ended, toolFolder, minutes, machine };
+}
+
+// A tool may leave a file only its owner can read, as many editors do. After the tool has ended in time,
+// what is left of the programs of fullshift is ended, then everything in /work is made readable. Both run
+// as fullshift in the tool container, so no container needs one more power. chmod -R follows no link.
+// A failure here is no reason to fail the run.
+const END_PROGRAMS = ['node', '-e', "try { process.kill(-1, 'SIGKILL'); } catch {}"];
+const OPEN_FILES = ['chmod', '-R', 'a+rX', '/work'];
+async function openOwnerOnlyFiles(docker, name) {
+  for (const command of [END_PROGRAMS, OPEN_FILES]) {
+    try {
+      await docker.execToEnd({ name, command, workdir: '/work', user: 'fullshift' });
+    } catch {
+      // the run goes on
+    }
+  }
 }
 
 // The tool's record, from the last line of the box program's own output that carries the mark.

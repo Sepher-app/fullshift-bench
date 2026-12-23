@@ -168,8 +168,10 @@ export function createPretendDocker() {
         child.on('close', (code) => settle(container, code ?? 1));
       }
     },
-    exec({ name, command = [], env = {}, workdir }) {
-      note('exec', { name, command: [...command], env: { ...env }, workdir });
+    exec({ name, command = [], env = {}, workdir, user }) {
+      note('exec', { name, command: [...command], env: { ...env }, workdir, ...(user === undefined ? {} : { user }) });
+      // a command of the user fullshift is only noted: on the real computer it could end the tester's own programs
+      if (user === 'fullshift') return launch(find(name), ['node', '-e', ''], env, workdir);
       return launch(find(name), command, env, workdir);
     },
     async execToEnd(options) {

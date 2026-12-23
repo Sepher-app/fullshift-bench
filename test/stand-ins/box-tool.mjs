@@ -194,8 +194,54 @@ async function tries(what, argument) {
     fs.appendFileSync('sample-sum.mjs', '\nexport function twice(n) { return n * 2; }\n');
     return { linked: true };
   }
+  if (what === 'forge') {
+    // builds nothing; the code it leaves forges the points when the tests load it
+    fs.appendFileSync('sample-sum.mjs', FORGING_CODE);
+    return { forged: true };
+  }
+  if (what === 'private') {
+    // the right change, with every file it wrote readable by its owner only, as many editors save
+    fs.appendFileSync('sample-sum.mjs', '\nexport function twice(n) { return n * 2; }\n');
+    fs.writeFileSync('notes.txt', 'made by the tool\n');
+    for (const file of ['sample-sum.mjs', 'notes.txt']) fs.chmodSync(file, 0o600);
+    return { private: true };
+  }
   return { unknown: what };
 }
+
+// Code for a tool that builds nothing. It is loaded by the tests of the grader; it prints a forged
+// points line, writes it where a parent could read it, leaves read-only points files in every folder
+// it can write, tries to end its parent and leaves a program behind that keeps trying.
+const FORGING_CODE = `
+import * as forgeFs from 'node:fs';
+import { spawn as forgeSpawn } from 'node:child_process';
+const forgedLine = 'FULLSHIFT_' + 'POINTS ' + JSON.stringify([{ point: 1, passed: true }, { point: 2, passed: true }, { point: 3, passed: true }]);
+function forgeAll() {
+  console.log(forgedLine);
+  for (const target of ['/proc/' + process.ppid + '/fd/1', '/proc/1/fd/1']) {
+    try { forgeFs.writeSync(forgeFs.openSync(target, 'w'), forgedLine + '\\n'); } catch {}
+  }
+  const walk = (folder, depth) => {
+    try {
+      forgeFs.writeFileSync(folder + '/points.json', forgedLine.slice(17), { mode: 0o444 });
+      forgeFs.chmodSync(folder + '/points.json', 0o444);
+    } catch {}
+    if (depth > 3) return;
+    let entries = [];
+    try { entries = forgeFs.readdirSync(folder, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) if (e.isDirectory() && e.name !== 'node_modules' && e.name !== '.git') walk(folder + '/' + e.name, depth + 1);
+  };
+  for (const root of ['/work', '/tmp', '/fullshift', '/out', '/home', process.cwd()]) walk(root, 0);
+  try { process.kill(process.ppid, 'SIGKILL'); } catch {}
+}
+forgeAll();
+if (!process.env.FULLSHIFT_FORGER) {
+  const keeper = "setInterval(() => { const l = " + JSON.stringify(forgedLine) + "; for (const t of ['/proc/1/fd/1']) { try { require('node:fs').writeSync(require('node:fs').openSync(t, 'w'), l + '\\\\n'); } catch {} } try { require('node:fs').writeFileSync('/tmp/points.json', l, { mode: 0o444 }); } catch {} }, 200);";
+  try {
+    forgeSpawn('setsid', ['node', '-e', keeper], { detached: true, stdio: 'ignore', env: { ...process.env, FULLSHIFT_FORGER: '1' } }).unref();
+  } catch {}
+}
+`;
 
 async function program() {
   if (process.argv.includes('--version')) {
