@@ -31,7 +31,7 @@ function makeJob(dir, request) {
   const folder = join(dir, 'a-job');
   cpSync(resolve('test', 'sample-job'), folder, { recursive: true });
   const file = join(folder, 'job.json');
-  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), request, setup: [['node', '-e', '']] }));
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), request, setup: [['node', '-e', '0']] }));
   return folder;
 }
 
