@@ -167,6 +167,61 @@ test('a pasted hidden answer is not shown anywhere', async () => {
   asker.close();
 });
 
+test('after a hidden answer, history, undo and kill-ring keys bring back nothing of it', async () => {
+  const { input, screen, asker } = setup();
+  const hidden = asker.askHidden('Key: ');
+  await tick();
+  await typeEach(input, 'sec7ret one two');
+  input.write('\x17'); // Ctrl+W
+  await tick();
+  input.write('\x15'); // Ctrl+U
+  await tick();
+  await typeEach(input, 'kv8mn');
+  input.write('\r');
+  assert.equal(await hidden, 'kv8mn');
+  const next = asker.ask('Next? ');
+  await tick();
+  for (const key of ['\x1b[A', '\x1b[B', '\x10', '\x12', '\x19', '\x1b\x19', '\x1f']) {
+    input.write(key);
+    await tick();
+  }
+  input.write('\r');
+  assert.equal(await next, '');
+  const raw = screen.raw();
+  for (const part of ['sec7', 'ret', 'one', 'two', 'kv8', 'mn']) {
+    assert.ok(!raw.includes(part), `output must not hold "${part}"`);
+  }
+  asker.close();
+});
+
+test('Ctrl+C is heard before, during and after a hidden question', async () => {
+  const { input, asker } = setup();
+  let heard = 0;
+  asker.readline.on('SIGINT', () => { heard += 1; });
+  await tick();
+  input.write('\x03');
+  await tick();
+  assert.equal(heard, 1, 'before');
+  const hidden = asker.askHidden('Key: ');
+  await tick();
+  input.write('\x03');
+  await tick();
+  assert.equal(heard, 2, 'during');
+  input.write('k\r');
+  await hidden;
+  input.write('\x03');
+  await tick();
+  assert.equal(heard, 3, 'after');
+  const next = asker.ask('Next? ');
+  await tick();
+  input.write('\x03');
+  await tick();
+  assert.equal(heard, 4, 'at the next question');
+  input.write('\r');
+  await next;
+  asker.close();
+});
+
 test('when the input ends before an answer, the question resolves to undefined', async () => {
   const { input, asker } = setup();
   const answer = asker.ask('Name? ');
