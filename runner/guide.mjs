@@ -97,6 +97,9 @@ function listJobs(root) {
   return jobs;
 }
 
+// One way to show dollars everywhere in the guide: two decimals, so .5 shows as $0.50.
+const dollars = (n) => `$${Number(n).toFixed(2)}`;
+
 // Asks until the answer can be used. `pick` gives the value, or a string saying why not.
 async function askUntil(ask, say, question, pick) {
   for (;;) {
@@ -285,11 +288,11 @@ async function guideBody(options, ctx, hide) {
 
   // (e): most it may spend
   const stop = MONEY_STOP_USD[size];
-  const moneyStopUsd = await askUntil(ask, say, `The most this run may spend, in dollars [${stop}]: `, (a) => {
+  const moneyStopUsd = await askUntil(ask, say, `The most this run may spend, in dollars [${dollars(stop)}]: `, (a) => {
     if (a === '') return stop;
     const n = Number(a.replace(/^\$/, ''));
     if (!Number.isFinite(n) || n <= 0) return no('Type a number of dollars above 0.');
-    if (n > stop) return no(`That is above the stop of $${stop} for a job of this size. Type $${stop} or less.`);
+    if (n > stop) return no(`That is above the stop of ${dollars(stop)} for a job of this size. Type ${dollars(stop)} or less.`);
     return n;
   });
 
@@ -320,13 +323,12 @@ async function guideBody(options, ctx, hide) {
 
   // FIVE: the summary
   const reviewerUsd = reviewerMaxUsd({ reviewModel }, job.job);
-  const dollars = (n) => `$${n.toFixed(2)}`;
   say('This is what will run:');
   say(`  Tool: ${tool.name}`);
   say(`  Job: ${job.name}`);
   say(`  Model: ${model}`);
   say(`  Paid by: ${pay === 'plan' ? 'your Claude plan' : 'an API key'}`);
-  say(`  Most the tool may use: $${moneyStopUsd}, paid by ${pay === 'plan' ? 'your Claude plan' : 'your API key'}. A request already on its way when the stop is reached still finishes, so the tool can go a little over its stop.`);
+  say(`  Most the tool may use: ${dollars(moneyStopUsd)}, paid by ${pay === 'plan' ? 'your Claude plan' : 'your API key'}. A request already on its way when the stop is reached still finishes, so the tool can go a little over its stop.`);
   if (key) {
     say(`  Most the reviewer may use: ${dollars(reviewerUsd)}, with the model ${reviewModel}, paid by your API key.`);
     say(`  The most that can go on your API key: ${dollars((pay === 'key' ? moneyStopUsd : 0) + reviewerUsd)}.`);
@@ -351,7 +353,7 @@ async function guideBody(options, ctx, hide) {
   const timer = setInterval(() => {
     const minutes = Math.floor((now() - began) / 60000);
     const unit = minutes === 1 ? 'minute' : 'minutes';
-    say(usd === undefined ? `Still running: ${minutes} ${unit} so far.` : `Still running: ${minutes} ${unit} so far, $${usd.toFixed(2)} spent.`);
+    say(usd === undefined ? `Still running: ${minutes} ${unit} so far.` : `Still running: ${minutes} ${unit} so far, ${dollars(usd)} spent.`);
   }, everyMs);
   let result;
   let buildSaid = false;
