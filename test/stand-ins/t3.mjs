@@ -34,6 +34,10 @@ const say = (code, object) => {
 
 if (args[0] === 'serve') {
   fs.appendFileSync(file('calls.jsonl'), JSON.stringify({ args, cwd: process.cwd() }) + '\n');
+  if (!fs.existsSync(file('project'))) {
+    console.error('ServerAlreadyRunningError');
+    process.exit(1);
+  }
   fs.writeFileSync(file('serve.pid'), String(process.pid));
   fs.writeFileSync(file('ready'), '1');
   setInterval(() => {}, 1000);
@@ -52,10 +56,6 @@ if (args[0] === 'serve') {
     }
     say(0, { threads: [] });
   } else if (sub === 'project add') {
-    if (!fs.existsSync(file('ready'))) {
-      console.error('no server');
-      process.exit(1);
-    }
     fs.writeFileSync(file('project'), '1');
     say(0, { ok: true });
   } else if (sub === 'thread start') {

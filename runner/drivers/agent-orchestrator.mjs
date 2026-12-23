@@ -157,21 +157,37 @@ export function questionFrom(output) {
   return i >= 0 ? text.slice(i + 'asks: '.length).trim() : text;
 }
 
+const realPath = (p) => {
+  try {
+    return fs.realpathSync.native(p);
+  } catch {
+    return path.resolve(p);
+  }
+};
+
 const sameFolder = (a, b) => {
-  const x = path.resolve(a);
-  const y = path.resolve(b);
+  const x = realPath(a);
+  const y = realPath(b);
   return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y;
 };
+
+const worktreePathOf = (block) => block.split(/\r?\n/).find((l) => l.startsWith('worktree '))?.slice('worktree '.length);
+
+/** The blocks of `git worktree list --porcelain` that are not the job folder; the first block is the main working tree. */
+function otherBlocks(text, jobFolder) {
+  const blocks = String(text ?? '').split(/\r?\n\r?\n/).filter((b) => worktreePathOf(b));
+  const isJob = blocks.map((b) => sameFolder(worktreePathOf(b), jobFolder));
+  if (isJob.some(Boolean)) return blocks.filter((_, i) => !isJob[i]);
+  return blocks.slice(1);
+}
 
 /** `git worktree list --porcelain` read into { worktree: { path, head } | null } or { why }. */
 export function readWorktrees(text, jobFolder, taskId = '') {
   const others = [];
-  for (const block of String(text ?? '').split(/\r?\n\r?\n/)) {
+  for (const block of otherBlocks(text, jobFolder)) {
     const lines = block.split(/\r?\n/);
-    const p = lines.find((l) => l.startsWith('worktree '))?.slice('worktree '.length);
-    if (!p || sameFolder(p, jobFolder)) continue;
     const head = lines.find((l) => l.startsWith('HEAD '))?.slice('HEAD '.length) ?? '';
-    others.push({ path: p, head });
+    others.push({ path: worktreePathOf(block), head });
   }
   if (others.length === 0) return { worktree: null };
   const named = taskId ? others.filter((o) => path.basename(o.path.replace(/[\\/]+$/, '')) === taskId) : [];
@@ -182,10 +198,7 @@ export function readWorktrees(text, jobFolder, taskId = '') {
 
 /** The paths of all worktrees in `git worktree list --porcelain` besides the job folder. */
 export function otherWorktreePaths(text, jobFolder) {
-  return String(text ?? '')
-    .split(/\r?\n\r?\n/)
-    .map((block) => block.split(/\r?\n/).find((l) => l.startsWith('worktree '))?.slice('worktree '.length))
-    .filter((p) => p && !sameFolder(p, jobFolder));
+  return otherBlocks(text, jobFolder).map(worktreePathOf);
 }
 
 const leavesFolder = (p) =>

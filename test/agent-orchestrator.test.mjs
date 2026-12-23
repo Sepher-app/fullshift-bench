@@ -265,6 +265,27 @@ test('the worktree named like the task id is taken and the helpers of the agent 
   }
 });
 
+test('a job folder given through a link is not taken for a worktree of the tool', async () => {
+  const { bringWorktree } = await loadDriver();
+  const t = makeJob();
+  try {
+    const link = path.join(t.base, 'link');
+    try {
+      fs.symlinkSync(t.job, link, process.platform === 'win32' ? 'junction' : 'dir');
+    } catch (e) {
+      if (e.code === 'EPERM') return; // this computer does not allow links
+      throw e;
+    }
+    put(t.wt, 'via-link.txt', 'x\n');
+    await bringWorktree(gitRun, link, { taskId: 'job-1' });
+    assert.equal(read(t.job, 'via-link.txt'), 'x\n');
+    const left = gitIn(t.job, 'worktree', 'list', '--porcelain').split('worktree ').length - 1;
+    assert.equal(left, 1);
+  } finally {
+    t.done();
+  }
+});
+
 test('without a worktree named like the task, the only other one is taken, and several unnamed ones crash', async () => {
   const { bringWorktree } = await loadDriver();
   const one = makeJob();
