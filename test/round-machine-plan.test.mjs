@@ -17,7 +17,7 @@ const SECRET = 'a-long-enough-secret-for-the-records';
 const TOKEN = 'made-up-plan-token-for-the-machine-test';
 const isWin = process.platform === 'win32';
 
-const roundFile = join(scratch, 'plan-round.json');
+const roundFile = join(scratch, 'plan-machine.json');
 writeFileSync(roundFile, JSON.stringify({
   name: 'plan-machine', model: 'claude-opus-5-6', jobs: ['test/sample-job'],
   tools: ['claude-code', 'pi'], tries: 1, limitUsd: 1000, pay: { 'claude-code': 'plan' },
