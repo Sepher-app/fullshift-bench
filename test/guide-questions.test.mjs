@@ -211,6 +211,19 @@ test('Ctrl+C during the run aborts once and the guide waits until the run has ta
   assert.equal(cleaned, true, 'it did not return before the run was over');
 });
 
+test('a run that rejects because Ctrl+C stopped it ends the guide with 130, not as a failure', async () => {
+  const t = await setup({ answers: ['', '', '', '', '', 'yes'], env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } });
+  const term = fakeTerminal();
+  t.options.interrupts = term.interrupts;
+  t.options.runOnce = (o) => new Promise((_, reject) => {
+    o.signal.addEventListener('abort', () => reject(new Error('aborted')));
+    setTimeout(() => term.readline.emit('SIGINT'), 10);
+  });
+  assert.equal(await guide(t.options), 130);
+  assert.match(text(t.said), /was stopped/i);
+  assert.ok(!/run failed/i.test(text(t.said)));
+});
+
 test('Ctrl+C at the closed page ends with 130 and closes the page', async () => {
   const t = await setup({ answers: ['', '', '', '', '', 'yes'], env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } });
   const term = fakeTerminal();
