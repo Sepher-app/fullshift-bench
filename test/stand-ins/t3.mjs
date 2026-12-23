@@ -46,8 +46,17 @@ if (args[0] === 'serve') {
       console.error('no server');
       process.exit(1);
     }
+    if (!fs.existsSync(file('project'))) {
+      console.error('No T3 Code project matches');
+      process.exit(1);
+    }
     say(0, { threads: [] });
   } else if (sub === 'project add') {
+    if (!fs.existsSync(file('ready'))) {
+      console.error('no server');
+      process.exit(1);
+    }
+    fs.writeFileSync(file('project'), '1');
     say(0, { ok: true });
   } else if (sub === 'thread start') {
     const mode = input.trim();

@@ -61,20 +61,28 @@ async function call(args, options) {
 
 async function must(args, options) {
   const r = await call(args, options);
-  if (r.code !== 0) throw new Error(`docker ${args[0]} failed: ${r.stderr.trim().slice(0, 500)}`);
+  if (r.code !== 0) throw new Error(`docker ${args[0]} failed: ${r.stderr.trim().slice(-1500)}`);
   return r;
 }
+
+const BUILD_RETRY_MS = 5000;
 
 export async function isAvailable({ env } = {}) {
   const r = await call(['version'], { env });
   return r.code === 0;
 }
 
-export async function buildImage({ file, tag, context, env, buildArgs = {} }) {
+export async function buildImage({ file, tag, context, env, buildArgs = {}, retryMs = BUILD_RETRY_MS }) {
   const args = ['build', '--file', file, '--tag', tag];
   for (const name of Object.keys(buildArgs)) args.push('--build-arg', name);
   args.push(context);
-  await must(args, { env, vars: buildArgs });
+  try {
+    await must(args, { env, vars: buildArgs });
+  } catch {
+    // a download can fail for a moment: one more try, and its failure is thrown
+    await new Promise((r) => setTimeout(r, retryMs));
+    await must(args, { env, vars: buildArgs });
+  }
 }
 
 export async function hasImage({ tag, env }) {

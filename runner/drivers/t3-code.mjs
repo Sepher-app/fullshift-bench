@@ -4,6 +4,7 @@ import { runDriver, outputTail, readsAsQuestion } from './shared.mjs';
 
 const TOOL_FOLDER = '/opt/t3';
 const SERVE_WAIT_MS = 120000;
+const RETRY_MS = 500;
 const FALLBACK_QUESTION = 'T3 Code asked a question';
 
 function parseObject(text) {
@@ -49,15 +50,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function main({ request, ask, run, start }) {
   start('t3', ['serve', '--host', '127.0.0.1'], { cwd: process.cwd() });
   const until = Date.now() + SERVE_WAIT_MS;
-  for (;;) {
-    const listed = await run('t3', ['thread', 'list', '--json']);
-    if (listed.code === 0) break;
-    if (Date.now() > until) throw new Error(`t3 serve did not become ready: ${outputTail(listed.stderr, 300)}`);
-    await sleep(200);
+  for (const [label, args] of [['project add', ['project', 'add', '.']], ['thread list', ['thread', 'list', '--json']]]) {
+    for (;;) {
+      const tried = await run('t3', args);
+      if (tried.code === 0) break;
+      if (Date.now() > until) {
+        throw new Error(`t3 ${label} did not work within ${SERVE_WAIT_MS / 1000} seconds: stdout ${outputTail(tried.stdout, 300) || 'empty'}; stderr ${outputTail(tried.stderr, 300) || 'empty'}`);
+      }
+      await sleep(RETRY_MS);
+    }
   }
-
-  const added = await run('t3', ['project', 'add', '.']);
-  if (added.code !== 0) throw new Error(`t3 project add failed: ${outputTail(added.stdout + added.stderr, 500)}`);
 
   const model = process.env.ANTHROPIC_MODEL;
   const startArgs = ['thread', 'start', '.', '-', '--provider', 'claudeAgent'];
