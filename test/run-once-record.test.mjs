@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { runOnce } from '../runner/run-once.mjs';
 import { createNetwork } from '../runner/docker.mjs';
+import { gradeInContainer } from '../runner/grader-container.mjs';
 import { endsInside, linksLeadingOutside } from '../runner/links.mjs';
 import { createPretendDocker } from './helpers/pretend-docker.mjs';
 import { startFakeModelMaker } from './helpers/fake-model-maker.mjs';
@@ -275,4 +276,43 @@ test('a link that ends nowhere is not trusted, a link to a folder inside is kept
   mkdirSync(join(root, 'inner'));
   if (!linkOrSkip('inner', join(root, 'near'))) return;
   assert.deepEqual(linksLeadingOutside(root), ['dangling', 'up']);
+});
+
+// The grader's points line: the reason is given in plain words and the points come back in order.
+async function gradeSaying(lines) {
+  const dir = scratch();
+  const toolFolder = join(dir, 'tool');
+  cpSync(resolve('test', 'sample-job', 'start'), toolFolder, { recursive: true });
+  const docker = createPretendDocker();
+  const real = docker.startContainer;
+  const script = lines.map((l) => 'process.stdout.write(' + JSON.stringify(l) + " + '\\n');").join('') + 'process.exit(0);';
+  docker.startContainer = (options) => {
+    const started = JSON.stringify(options.command ?? []).includes('grade-box')
+      ? { ...options, command: ['node', '-e', script] }
+      : options;
+    return real(started);
+  };
+  return gradeInContainer({ runId: 'record-grade-0001', jobFolder: resolve('test', 'sample-job'), toolFolder, workDir: join(dir, 'work'), docker, images });
+}
+
+const pt = (n, extra = {}) => ({ point: n, name: `p${n}`, passed: true, reason: 'fine', runs: [], ...extra });
+const markedLine = (points) => `FULLSHIFT_POINTS ${JSON.stringify(points)}`;
+
+test('the grader points come back in order, and a points line that cannot be used says why in plain words', { timeout: 120000 }, async () => {
+  const ordered = await gradeSaying([markedLine([pt(3), pt(1), pt(2)])]);
+  assert.equal(ordered.why, null);
+  assert.deepEqual(ordered.points.map((p) => p.point), [1, 2, 3]);
+
+  const cases = [
+    [[], /no points line/],
+    [[markedLine([pt(1), pt(2), pt(3)]), markedLine([pt(1), pt(2), pt(3)])], /more than one/],
+    [['FULLSHIFT_POINTS not json'], /not JSON/],
+    [[markedLine([pt(1), pt(2), pt(4)])], /1, 2 and 3, each once/],
+    [[markedLine([pt(1), pt(2), pt(2)])], /1, 2 and 3, each once/],
+  ];
+  for (const [lines, why] of cases) {
+    const result = await gradeSaying(lines);
+    assert.equal(result.points, null);
+    assert.match(result.why, why);
+  }
 });
