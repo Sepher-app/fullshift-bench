@@ -48,15 +48,23 @@ function toEnd(child) {
 }
 
 async function call(args, options) {
+  const signal = options?.signal;
+  if (signal?.aborted) return { code: -1, stdout: '', stderr: 'stopped' };
   let child;
   try {
     child = start(args, options);
   } catch (e) {
     return { code: -1, stdout: '', stderr: String(e.message) };
   }
-  const result = await toEnd(child);
-  await endTree(child);
-  return result;
+  const onStop = () => { endTree(child).catch(() => {}); };
+  signal?.addEventListener('abort', onStop, { once: true });
+  try {
+    const result = await toEnd(child);
+    await endTree(child);
+    return result;
+  } finally {
+    signal?.removeEventListener('abort', onStop);
+  }
 }
 
 async function must(args, options) {
@@ -80,16 +88,33 @@ export async function state({ env } = {}) {
   return { installed: true, running: true, version: r.stdout.trim() || null };
 }
 
-export async function buildImage({ file, tag, context, env, buildArgs = {}, retryMs = BUILD_RETRY_MS }) {
+export async function buildImage({ file, tag, context, env, buildArgs = {}, retryMs = BUILD_RETRY_MS, signal }) {
   const args = ['build', '--file', file, '--tag', tag];
   for (const name of Object.keys(buildArgs)) args.push('--build-arg', name);
   args.push(context);
+  const stopped = () => new Error('Docker build was stopped');
+  if (signal?.aborted) throw stopped();
   try {
-    await must(args, { env, vars: buildArgs });
+    await must(args, { env, vars: buildArgs, signal });
   } catch {
+    if (signal?.aborted) throw stopped();
     // a download can fail for a moment: one more try, and its failure is thrown
-    await new Promise((r) => setTimeout(r, retryMs));
-    await must(args, { env, vars: buildArgs });
+    await new Promise((resolve) => {
+      const timer = setTimeout(done, retryMs);
+      function done() {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', done);
+        resolve();
+      }
+      signal?.addEventListener('abort', done, { once: true });
+    });
+    if (signal?.aborted) throw stopped();
+    try {
+      await must(args, { env, vars: buildArgs, signal });
+    } catch (e2) {
+      if (signal?.aborted) throw stopped();
+      throw e2;
+    }
   }
 }
 

@@ -290,7 +290,11 @@ async function guideCommand() {
     const images = await imagesForRun(connector, {
       docker,
       root,
-      onBuild: (tag) => process.stdout.write(`Building the image ${tag} ...\n`),
+      signal: o.signal,
+      onBuild: (tag) => {
+        process.stdout.write(`Building the image ${tag} ...\n`);
+        o.onBuild?.(tag);
+      },
     });
     return runOnce({
       ...o,
@@ -350,22 +354,24 @@ if (pay === 'plan') {
 }
 if (!(await docker.isAvailable())) fail('Docker is not available. Start Docker and try again.');
 
-let images;
-try {
-  images = await imagesForRun(connector, {
-    docker,
-    root,
-    onBuild: (tag) => process.stdout.write(`Building the image ${tag} ...\n`),
-  });
-} catch (e) {
-  fail(`The images could not be built: ${hide(e.message)}`);
-}
-
 const abort = new AbortController();
 process.on('SIGINT', () => {
   process.stdout.write('\nStopping and taking everything away ...\n');
   abort.abort();
 });
+
+let images;
+try {
+  images = await imagesForRun(connector, {
+    docker,
+    root,
+    signal: abort.signal,
+    onBuild: (tag) => process.stdout.write(`Building the image ${tag} ...\n`),
+  });
+} catch (e) {
+  if (abort.signal.aborted) process.exit(130);
+  fail(`The images could not be built: ${hide(e.message)}`);
+}
 
 const outDir = resolve(args.out ?? 'fullshift-results');
 try {
