@@ -86,7 +86,7 @@ test('empty answers take the defaults and they reach the run', async () => {
   assert.equal(o.outDir, t.outDir);
   assert.ok(o.signal && typeof o.signal.aborted === 'boolean');
   assert.ok(t.asked.some((q) => q.includes('[claude-sonnet-5-6]')), 'the default model is shown in brackets');
-  assert.ok(t.asked.some((q) => q.includes('[5]') || q.includes('[$5]')), 'the default money is shown in brackets');
+  assert.ok(t.asked.some((q) => q.includes('[$5.00]')), 'the default money is shown in brackets');
 });
 
 test('an unusable tool, model or money answer is asked again', async () => {
