@@ -1,0 +1,94 @@
+// A round: rounds/<name>.json read, checked and planned. Starts nothing.
+import { readFileSync } from 'node:fs';
+import { basename, dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readJob } from './job.mjs';
+import { loadPrices, usdOf } from './meter-usage.mjs';
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+export const MONEY_STOP_USD = { S: 5, M: 20, L: 60 };
+const MAX_CHANGE_CHARS = 150000;
+const REVIEW_REQUEST_EXTRA_TOKENS = 2000;
+const REVIEW_OUTPUT_TOKENS = 8000;
+
+function refuse(field, why) {
+  throw new Error(`The round file field "${field}" ${why}`);
+}
+
+/** Reads a round file and refuses a missing or wrong field by its name. */
+export function readRound(file) {
+  const path = resolve(file);
+  let data;
+  try {
+    data = JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    throw new Error(`The round file is missing or cannot be read: ${file}`);
+  }
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('The round file must hold one object');
+  }
+  const prices = loadPrices();
+  const fileName = basename(path).replace(/\.json$/, '');
+  if (typeof data.name !== 'string' || !/^[\w-]+$/.test(data.name)) refuse('name', 'must be letters, digits, _ or -');
+  if (data.name !== fileName) refuse('name', `must equal the file name without .json (${fileName})`);
+  if (typeof data.model !== 'string' || !Object.hasOwn(prices, data.model)) refuse('model', 'must be a model with a price in runner/prices.json');
+  const reviewModel = data.reviewModel === undefined ? data.model : data.reviewModel;
+  if (typeof reviewModel !== 'string' || !Object.hasOwn(prices, reviewModel)) refuse('reviewModel', 'must be a model with a price in runner/prices.json');
+  if (!Array.isArray(data.jobs) || data.jobs.length === 0 || !data.jobs.every((j) => typeof j === 'string' && j !== '')) {
+    refuse('jobs', 'must be a non-empty list of job folders');
+  }
+  const jobs = data.jobs.map((folder) => {
+    try {
+      const job = readJob(resolve(repoRoot, folder));
+      return { folder: job.folder, id: job.id, size: job.size, request: job.request };
+    } catch (e) {
+      return refuse('jobs', `has a job that cannot be read (${folder}): ${e.message}`);
+    }
+  });
+  if (!Array.isArray(data.tools) || data.tools.length === 0 || !data.tools.every((t) => typeof t === 'string' && /^[\w-]+$/.test(t))) {
+    refuse('tools', 'must be a non-empty list of connector names (letters, digits, _ or -)');
+  }
+  if (new Set(data.tools).size !== data.tools.length) refuse('tools', 'must not name a tool twice');
+  if (!Number.isInteger(data.tries) || data.tries < 1) refuse('tries', 'must be a whole number of 1 or more');
+  if (typeof data.limitUsd !== 'number' || !Number.isFinite(data.limitUsd) || data.limitUsd <= 0) refuse('limitUsd', 'must be a number above zero');
+  const baseline = data.baseline === undefined ? data.tools[0] : data.baseline;
+  if (!data.tools.includes(baseline)) refuse('baseline', 'must be one of the tools');
+  return {
+    name: data.name,
+    model: data.model,
+    reviewModel,
+    jobs,
+    tools: [...data.tools],
+    tries: data.tries,
+    limitUsd: data.limitUsd,
+    baseline,
+  };
+}
+
+/** The most one review can cost: the largest change plus the request in, 8000 tokens out. */
+export function reviewerMaxUsd(round, job) {
+  const price = loadPrices()[round.reviewModel];
+  const usage = { input: MAX_CHANGE_CHARS + String(job.request ?? '').length + REVIEW_REQUEST_EXTRA_TOKENS, output: REVIEW_OUTPUT_TOKENS };
+  return usdOf(usage, price);
+}
+
+/** The most one run can cost: the money stop of its size plus the reviewer's most. */
+export function runMaxUsd(round, job) {
+  return MONEY_STOP_USD[job.size] + reviewerMaxUsd(round, job);
+}
+
+/** The slots of a round and the most they can cost. Starts nothing. */
+export function planRound(round) {
+  const T = round.tools.length;
+  const count = round.jobs.length * T * round.tries;
+  const runs = [];
+  let maxUsd = 0;
+  for (let slot = 0; slot < count; slot++) {
+    const k = Math.floor(slot / T);
+    const job = round.jobs[Math.floor(k / round.tries)];
+    runs.push({ slot, tool: round.tools[slot % T], job: job.id, size: job.size, n: (k % round.tries) + 1 });
+    maxUsd += runMaxUsd(round, job);
+  }
+  return { runs, maxUsd, limitUsd: round.limitUsd, fits: maxUsd <= round.limitUsd };
+}
