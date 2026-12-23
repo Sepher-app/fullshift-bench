@@ -10,7 +10,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const work = path.join(here, '.work', `ao-wt-${process.pid}`);
 const bin = path.join(work, 'bin');
 const driver = path.resolve(here, '..', 'runner', 'drivers', 'agent-orchestrator.mjs');
-const script = path.join(here, 'stand-ins', 'ao.mjs');
+const script = path.join(here, 'stand-ins', 'ao-worktree.mjs');
 const isWin = process.platform === 'win32';
 
 before(() => {
