@@ -276,7 +276,7 @@ const removeInWay = (to, jobFolder) => {
     } catch {
       // not there yet
     }
-    if (st && !st.isDirectory()) fs.rmSync(d, { force: true });
+    if (st && !st.isDirectory()) fs.unlinkSync(d);
   }
 };
 
