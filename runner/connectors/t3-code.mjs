@@ -1,4 +1,4 @@
-﻿// T3 Code 0.1.17. It starts the installed Claude Code, so it is on the plan.
+// T3 Code 0.1.17. It starts the installed Claude Code, so it is on the plan.
 // A small driver in the box runs its server and its threads; this file only says how to talk to the driver.
 
 // The Claude Code package of the claude-code connector. This file is mounted alone in the box,
