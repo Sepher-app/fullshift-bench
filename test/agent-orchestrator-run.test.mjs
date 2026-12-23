@@ -90,6 +90,7 @@ test('a task that is done ends finished with exit 0 and ao serve is gone', { tim
   assert.equal(code, 0);
   const c = calls(state);
   assert.deepEqual(c[0], ['serve', '--json']);
+  assert.deepEqual(c.at(-1), ['stop']);
   const add = c.find((a) => a[0] === 'project' && a[1] === 'add');
   assert.ok(add.includes('--id') && add.includes('job') && add.includes('main'), add.join(' '));
   assert.ok(await gone(Number(fs.readFileSync(path.join(state, 'serve.pid'), 'utf8'))), 'ao serve is still running');
@@ -99,7 +100,7 @@ test('a task that needs input is one question, answered with session answer, and
   const { code, events, state } = await run('ask');
   assert.deepEqual(events, [{ type: 'question', text: 'Which name should I use?' }, { type: 'finished' }]);
   assert.equal(code, 0);
-  assert.deepEqual(calls(state).filter((a) => a[0] === 'session').pop(), ['session', 'answer', 'job-1', 'blue']);
+  assert.deepEqual(calls(state).filter((a) => a[0] === 'session').pop(), ['session', 'answer', 'job-1', '--', 'blue']);
 });
 
 test('a failed task is crashed with the reason from ao and exits 1', { timeout: 60000 }, async () => {
