@@ -12,7 +12,7 @@ Real changes merged into open source projects after the tested model's training 
 | M | several files, a feature or a real bug hunt | 3 | 3 hours | $20 |
 | L | several parts across the project | 8 | 5 hours | $60 |
 
-Sizes are written down before any tool runs.
+Sizes are written down before any tool runs. A round may set lower money stops, the same for every tool and before its first run; the page shows them.
 
 ## Finished
 
