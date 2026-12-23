@@ -47,6 +47,16 @@ test('the default money in brackets shows two decimals', async () => {
   assert.ok(t.said.some((l) => l.includes('Most the tool may use: $5.00')), t.said.join('\n'));
 });
 
+test('the stop line names who pays: the plan or the API key', async () => {
+  const plan = await setup(['', '', 'plan', '', '', 'yes']);
+  await guide(plan.options);
+  assert.ok(plan.said.some((l) => l.includes('Most the tool may use: $5.00, paid by your Claude plan.')), plan.said.join('\n'));
+  const key = await setup(['', '', 'key', '', '', 'yes']);
+  key.options.env = { ANTHROPIC_API_KEY: 'sk-ant-api03-' + 'k'.repeat(30) };
+  await guide(key.options);
+  assert.ok(key.said.some((l) => l.includes('Most the tool may use: $5.00, paid by your API key.')), key.said.join('\n'));
+});
+
 test('the refusal of a money answer above the stop shows two decimals', async () => {
   // tool, job, pay, model, money too high, money again, start
   const t = await setup(['', '', '', '', '6', '5', 'yes']);
