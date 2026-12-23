@@ -17,6 +17,7 @@ Cost is an estimate: tokens at list price, paid by a Claude plan. A failed try i
 | 7c. Rounds that add up | 23 Dec 2026 | 0.5.3 | about 20 min | $2.82 | 2 | 0 | f61f7e2 |
 | 7, third part. T3 Code and Agent Orchestrator | 23 Dec 2026 | 0.5.3 | about 1 h 20 min | $7.44 | 9 | 5 | 900c5f3 |
 | 9, first part. The guide of the home command | 24 Dec 2026 | 0.5.3 | about 1 h | $4.36 | 3 | 0 | f3532f2 |
+| 9, second part. The home command starts everywhere | 24 Dec 2026 | 0.5.3 | about 20 min | $2.45 | 3 | 0 | 9609dda |
 
 ## Notes
 
@@ -78,3 +79,7 @@ Sepher landed it by itself, and running the real command in a real terminal on G
 - Ctrl+C is heard while the box is being built, but the building goes on to its end first.
 
 What was right in the same runs: Ctrl+C ended a run in 0.4 seconds with no container, network or key left behind, and a run whose tool could not reach a model said so and opened its page.
+
+**Goal 9, second part.** The three faults above are fixed. The hand steps were two answers about tests and one extra task. That task came from reading the code: the terminal remembered a typed key, and the up arrow at the next question put it on the screen. Nothing typed is remembered now.
+
+Afterwards the real command ran in a real terminal on GitHub. On Linux and on a Mac it starts, its questions stay on the screen, and the keys that bring old text back show nothing of a typed key. On Linux, Ctrl+C ends it at once at a question, while the box is built and during a run. On a Mac only the questions were tried, because GitHub's Macs have no Docker, and Windows has not been tried in a real terminal yet.
