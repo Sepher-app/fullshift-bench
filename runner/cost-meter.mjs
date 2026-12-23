@@ -7,8 +7,33 @@ import { appendFileSync } from 'node:fs'
 import { KINDS, usageOf, addUsage, usdOf, priceComplete } from './meter-usage.mjs'
 
 const DROP = new Set(['host', 'connection', 'content-length', 'x-api-key', 'authorization'])
+const PLAN_DROP = new Set(['host', 'connection', 'content-length', 'x-api-key'])
 
-export async function startCostMeter({ upstream, key, prices, moneyStopUsd, logFile }) {
+// ASSUMPTION: the form of a "plan usage limit reached" answer is not documented. It is taken to be
+// status 429 with either the header anthropic-ratelimit-unified-status set to "rejected" or an error
+// message that says "usage limit". The opening time is read from anthropic-ratelimit-unified-reset
+// (Unix seconds) when present. A 429 with only retry-after or a plain rate_limit_error is a short limit.
+export function planLimitOf({ status, headers = {}, body } = {}) {
+  if (status !== 429) return null
+  const h = {}
+  for (const [k, v] of Object.entries(headers ?? {})) h[k.toLowerCase()] = Array.isArray(v) ? v[0] : v
+  let message = ''
+  try {
+    const b = typeof body === 'string' ? JSON.parse(body) : body
+    if (typeof b?.error?.message === 'string') message = b.error.message
+  } catch {
+    if (typeof body === 'string') message = body
+  }
+  const rejected = String(h['anthropic-ratelimit-unified-status'] ?? '').toLowerCase() === 'rejected'
+  if (!rejected && !/usage limit/i.test(message)) return null
+  const secs = Number(h['anthropic-ratelimit-unified-reset'])
+  const opensAt = h['anthropic-ratelimit-unified-reset'] !== undefined && Number.isFinite(secs) && secs > 0 ? new Date(secs * 1000).toISOString() : null
+  return { opensAt }
+}
+
+export async function startCostMeter({ upstream, key, pay = 'key', prices, moneyStopUsd, logFile }) {
+  const plan = pay === 'plan'
+  let planLimit = null
   const target = new URL(upstream)
   const client = target.protocol === 'https:' ? https : http
   const token = randomBytes(24).toString('hex')
@@ -67,7 +92,8 @@ export async function startCostMeter({ upstream, key, prices, moneyStopUsd, logF
         writeLog(entry)
       })
 
-      const given = req.headers['x-api-key'] ?? (/^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '') || [])[1]
+      const bearer = (/^\S+\s+(.+)$/.exec(req.headers.authorization ?? '') || [])[1]
+      const given = plan ? bearer : req.headers['x-api-key'] ?? (/^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '') || [])[1]
       if (given !== token) {
         return refuse(res, entry, 401, 'authentication_error', 'Missing or wrong key for the cost meter.', 'no token')
       }
@@ -93,8 +119,9 @@ export async function startCostMeter({ upstream, key, prices, moneyStopUsd, logF
       }
 
       const headers = {}
-      for (const [k, v] of Object.entries(req.headers)) if (!DROP.has(k)) headers[k] = v
-      headers['x-api-key'] = key
+      for (const [k, v] of Object.entries(req.headers)) if (!(plan ? PLAN_DROP : DROP).has(k)) headers[k] = v
+      if (plan) headers.authorization = String(req.headers.authorization).split(token).join(key)
+      else headers['x-api-key'] = key
       // a compressed answer cannot be counted: ask for plain ones whatever the tool asks for
       headers['accept-encoding'] = 'identity'
       headers['content-length'] = bodyBuf.length
@@ -123,6 +150,7 @@ export async function startCostMeter({ upstream, key, prices, moneyStopUsd, logF
             if (ok) res.write(c.includes(key) ? clean(c.toString('utf8')) : c)
           })
           entry.status = up.statusCode
+          // a 429 is told apart (plan limit or short) once the body is whole
           if (up.statusCode === 429) entry.makerFailure = '429'
           else if (up.statusCode >= 500) entry.makerFailure = '5xx'
           let settled = false
@@ -148,7 +176,15 @@ export async function startCostMeter({ upstream, key, prices, moneyStopUsd, logF
           })
           up.on('end', () => {
             if (!ok) {
-              const text = clean(Buffer.concat(copy).toString('utf8'))
+              const raw = Buffer.concat(copy).toString('utf8')
+              const text = clean(raw)
+              if (plan) {
+                const found = planLimitOf({ status: up.statusCode, headers: up.headers, body: raw })
+                if (found) {
+                  planLimit = found
+                  entry.makerFailure = 'plan limit'
+                }
+              }
               res.writeHead(up.statusCode, { ...upHeaders, 'content-length': Buffer.byteLength(text) })
               return res.end(text)
             }
@@ -193,6 +229,7 @@ export async function startCostMeter({ upstream, key, prices, moneyStopUsd, logF
       refused: log.filter((e) => e.refused !== null).length,
       cutOff: log.filter((e) => e.cutOff).length,
       makerFailures: { noConnection: failures('no connection'), rateLimited: failures('429'), serverError: failures('5xx') },
+      planLimit,
     }
   }
 

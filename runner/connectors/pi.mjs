@@ -18,6 +18,7 @@ const textOf = (message) =>
 
 export default {
   name: 'pi',
+  pays: 'key', // plan only for a tool that starts the unchanged Claude Code
   packages: ['@earendil-works/pi-coding-agent@1.11.0'],
   files(env = {}) {
     const baseUrl = env.ANTHROPIC_BASE_URL;
