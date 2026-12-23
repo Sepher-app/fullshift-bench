@@ -19,6 +19,8 @@ export async function runRound({
   round,
   slots,
   key,
+  planToken,
+  runOne = runOnce,
   upstream = DEFAULT_UPSTREAM,
   outDir,
   workDir,
@@ -43,9 +45,9 @@ export async function runRound({
     connectors[name] = resolve(connectorOf(name));
     if (!existsSync(connectors[name])) throw new Error(`The tool "${name}" has no connector file: ${connectors[name]}`);
   }
-  const scrub = (text) => (key ? String(text).split(key).join('[key]') : String(text));
+  const scrub = (text) => [key, planToken].reduce((s, secret) => (secret ? s.split(secret).join('[key]') : s), String(text));
   const jobOf = (slot) => round.jobs.find((j) => j.id === plan.runs[slot].job);
-  const maxOf = (slot) => runMaxUsd(round, jobOf(slot));
+  const maxOf = (slot) => runMaxUsd(round, jobOf(slot), plan.runs[slot].tool);
 
   mkdirSync(outDir, { recursive: true });
   let meter = null;
@@ -55,6 +57,7 @@ export async function runRound({
   }
 
   let toolUsd = 0;
+  let planUsd = 0;
   const refused = [];
   let closed = null;
   const stillToCome = (index) => order.slice(index).reduce((sum, s) => sum + maxOf(s), 0);
@@ -82,11 +85,14 @@ export async function runRound({
       const job = jobOf(slot);
       // each run has the image that holds its own tool; the grader has the base image
       const slotImages = imagesFor ? await imagesFor(connectors[run.tool]) : images;
-      const result = await runOnce({
+      const pay = round.pay?.[run.tool] ?? 'key';
+      const result = await runOne({
         job: job.folder,
         connector: connectors[run.tool],
         moneyStopUsd: stopOf(round, job.size),
         key,
+        pay,
+        ...(pay === 'plan' ? { planToken } : {}),
         upstream,
         model: round.model,
         outDir,
@@ -102,9 +108,12 @@ export async function runRound({
         // a second try costs as much as a run: it starts only when it fits as well
         mayRetry: (first) =>
           (!partial || wholeRoundTwiceFits) &&
-          spent() + (first?.modelUsd ?? 0) + maxOf(slot) + stillToCome(i + 1) <= round.limitUsd,
+          spent() + (first?.paidBy === 'plan' ? 0 : (first?.modelUsd ?? 0)) + maxOf(slot) + stillToCome(i + 1) <= round.limitUsd,
       });
-      for (const r of result.records) toolUsd += r.modelUsd ?? 0;
+      for (const r of result.records) {
+        if (r.paidBy === 'plan') planUsd += r.modelUsd ?? 0;
+        else toolUsd += r.modelUsd ?? 0;
+      }
     }
   } finally {
     if (meter) closed = await meter.close();
@@ -119,6 +128,8 @@ export async function runRound({
       reviewerTokens,
       reviewerFailures,
       spentUsd: toolUsd + reviewerUsd,
+      keyUsd: toolUsd,
+      planUsd,
       refused,
     };
     const first = order.length ? order[0] : 0;
