@@ -21,6 +21,8 @@ const tools = [
   { name: 'OpenCode', file: join(root, 'runner', 'connectors', 'opencode.mjs'), pinned: /^@opencode\/cli@(\d[^@]*)$/, mustFinish: true },
   // Cline ends on its tool submit_and_exit; the pretend model calls it on the first request.
   { name: 'Cline', file: join(root, 'runner', 'connectors', 'cline.mjs'), pinned: /^cline@(\d[^@]*)$/, mustFinish: true },
+  // T3 Code starts the installed Claude Code; the pretend model's Bash call makes a file that must reach the job folder.
+  { name: 'T3 Code', file: join(root, 'runner', 'connectors', 't3-code.mjs'), pinned: /^@anthropic-ai\/claude-code@(\d[^@]*)$/, mustFinish: true, version: '0.1.17', madeFile: true },
 ];
 
 // the real tools ask for a streamed answer, so the stand-in maker must give one
@@ -148,7 +150,8 @@ if (!available) {
 
       assert.notEqual(done.record.ended, 'not found', done.record.why);
       if (tool.mustFinish) assert.equal(done.record.ended, 'finished', `${tool.name} did not finish: ${done.record.why}`);
-      assert.equal(done.record.version, pin[1], 'the record does not hold the pinned version');
+      assert.equal(done.record.version, tool.version ?? pin[1], 'the record does not hold the pinned version');
+      if (tool.madeFile) assert.ok(existsSync(join(done.toolFolder, 'made-by-model.txt')), 'made-by-model.txt is not in the job folder at the end');
       const meter = done.gate?.meter;
       assert.ok(typeof meter?.requests === 'number' && meter.requests >= 1, `the meter counted no request: ${JSON.stringify(done.gate)}`);
       const usage = meter.models?.[MODEL]?.usage;
