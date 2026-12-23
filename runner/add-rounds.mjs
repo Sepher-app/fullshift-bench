@@ -12,6 +12,22 @@ function sameValue(files, key, label) {
   }
 }
 
+// The money stops are an object of sizes (S, M, L), compared by value whatever the order of the names.
+function sameMoneyStop(files) {
+  const stops = (f) => (f.moneyStopUsd !== null && typeof f.moneyStopUsd === 'object' ? f.moneyStopUsd : null);
+  const first = stops(files[0]);
+  if (!first) return sameValue(files, 'moneyStopUsd', 'money stop (moneyStopUsd)');
+  for (const f of files.slice(1)) {
+    const other = stops(f);
+    if (!other) throw new Error(`The rounds ${files[0].name} and ${f.name} have another money stop (moneyStopUsd): ${JSON.stringify(first)} and ${JSON.stringify(f.moneyStopUsd)}.`);
+    for (const size of new Set([...Object.keys(first), ...Object.keys(other)])) {
+      if (first[size] !== other[size]) {
+        throw new Error(`The rounds ${files[0].name} and ${f.name} have another money stop (moneyStopUsd) for size ${size}: ${first[size]} and ${other[size]}.`);
+      }
+    }
+  }
+}
+
 /** Puts finished round files (as collect writes them) into one. Refuses what does not add up. */
 export function addRounds(files) {
   if (!Array.isArray(files) || files.length < 2) throw new Error('Give two or more round files to add.');
@@ -28,14 +44,17 @@ export function addRounds(files) {
 
   const seen = new Map();
   for (const f of files) {
-    if (seen.has(f.name)) throw new Error(`Two rounds have the same name: ${f.name}.`);
-    seen.set(f.name, f);
+    const names = Array.isArray(f.rounds) && f.rounds.length ? f.rounds.map((r) => r.name) : [f.name];
+    for (const name of names) {
+      if (seen.has(name)) throw new Error(`Two rounds have the same name: ${name}.`);
+      seen.set(name, f);
+    }
   }
 
   sameValue(files, 'example', 'kind (example true or false; an example round cannot be mixed with a real one)');
   sameValue(files, 'model', 'model');
   sameValue(files, 'reviewModel', 'review model');
-  sameValue(files, 'moneyStopUsd', 'money stop (moneyStopUsd)');
+  sameMoneyStop(files);
   sameValue(files, 'baseline', 'baseline');
 
   const jobRound = new Map();
@@ -82,7 +101,7 @@ export function addRounds(files) {
     date: dates.length ? dates[dates.length - 1] : null,
     baseline: files[0].baseline,
     moneyStopUsd: files[0].moneyStopUsd,
-    rounds: files.map((f) => ({ name: f.name, date: f.date ?? null })),
+    rounds: files.flatMap((f) => (Array.isArray(f.rounds) && f.rounds.length ? f.rounds : [{ name: f.name, date: f.date ?? null }])),
     runs,
     reviewerUsd: sum(files, 'reviewerUsd'),
     spentUsd: sum(files, 'spentUsd'),

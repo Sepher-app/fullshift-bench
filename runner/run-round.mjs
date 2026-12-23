@@ -22,7 +22,7 @@ function sleep(ms, signal) {
 const runnerFolder = dirname(fileURLToPath(import.meta.url));
 const MIN_RESTART_WAIT_MS = 60000;
 const MAX_LIMIT_STARTS = 3;
-const DEFAULT_UPSTREAM ='https://api.anthropic.com';
+const DEFAULT_UPSTREAM = 'https://api.anthropic.com';
 
 const defaultConnectorOf = (name) => join(runnerFolder, 'connectors', `${name}.mjs`);
 
