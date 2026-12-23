@@ -31,6 +31,34 @@ const RECORD_MARK = 'FULLSHIFT_RECORD ';
 const MAX_BOX_OUTPUT = 1000000;
 const FIXED_DATE = '2020-01-01T00:00:00Z';
 const KEEP_ALIVE = ['node', '-e', 'setInterval(() => {}, 1000)'];
+// The one root step: a fixed node in a root-owned folder, a fixed PATH of root-owned folders only.
+const ROOT_NODE = '/usr/local/bin/node';
+const ROOT_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
+const END_PROGRAMS = ['node', '-e', "try { process.kill(-1, 'SIGKILL'); } catch {}"];
+const OPEN_FILES = ['chmod', '-R', 'a+rX', '/work'];
+
+/**
+ * The steps in the tool's container, in the order they run, each with the user it runs as.
+ * Only the box program runs as root: it imports only read-only files under /fullshift, and is
+ * started from a fixed node with a fixed PATH, standing in '/' and never in the job's folder.
+ * Everything else runs as fullshift, so no code of the tool or the job ever runs as root.
+ */
+export function toolContainerSteps({ setup = [], request, limitMs, hasFiles: withFiles = false }) {
+  const steps = setup.map((command) => ({ id: 'setup', user: 'fullshift', command, env: {}, workdir: '/work' }));
+  if (withFiles) {
+    steps.push({ id: 'settings', user: 'fullshift', command: ['node', '/fullshift/runner/home-files.mjs', '/fullshift/connector.mjs'], env: {}, workdir: '/work' });
+  }
+  steps.push({
+    id: 'box',
+    user: 'root',
+    command: [ROOT_NODE, '/fullshift/runner/tool-box.mjs', '/fullshift/connector.mjs'],
+    env: { PATH: ROOT_PATH, FULLSHIFT_REQUEST: request, FULLSHIFT_LIMIT_MS: String(limitMs), FULLSHIFT_FOLDER: '/work' },
+    workdir: '/',
+  });
+  steps.push({ id: 'end-programs', user: 'fullshift', command: END_PROGRAMS, env: {}, workdir: '/work' });
+  steps.push({ id: 'open-files', user: 'fullshift', command: OPEN_FILES, env: {}, workdir: '/work' });
+  return { container: { user: 'fullshift', workdir: '/work', command: KEEP_ALIVE }, steps };
+}
 
 function lowered(wanted, ceiling) {
   return Number.isFinite(wanted) && wanted > 0 ? Math.min(wanted, ceiling) : ceiling;
@@ -173,7 +201,7 @@ async function refuseWallFields(connector, mod) {
   const top = mod?.default ?? mod ?? {};
   const places = [['', top], ['', mod ?? {}], ['container.', top.container], ['docker.', top.docker]];
   for (const [prefix, obj] of places) {
-    if (!obj || typeof obj !== 'object') continue;
+    if (Object(obj) !== obj) continue;
     for (const field of WALL_NAMES) {
       if (field in obj) {
         throw new Error(`The connector ${await connectorName(connector)} sets ${prefix}${field}: a connector may not change the walls of the box.`);
@@ -208,6 +236,7 @@ export async function runBox({
   const driverFiles = driverMounts(resolve(connector), connectorModule.default ?? connectorModule);
   const onPlan = pay === 'plan';
   const job = readJob(jobFolder);
+  const plan = toolContainerSteps({ setup: job.setup, request: job.request, limitMs: lowered(timeLimitMs, STOPS[job.size].timeMs), hasFiles: await hasFiles(connector) });
   const stops = STOPS[job.size];
   const moneyStop = lowered(moneyStopUsd, stops.usd);
   const timeStop = lowered(timeLimitMs, stops.timeMs);
@@ -329,8 +358,9 @@ export async function runBox({
         { source: resolve(connector), target: '/fullshift/connector.mjs', readOnly: true },
         ...driverFiles,
       ],
-      workdir: '/work',
-      command: KEEP_ALIVE,
+      workdir: plan.container.workdir,
+      command: plan.container.command,
+      user: plan.container.user,
       // the box program runs as root and starts the tool as the user fullshift: it needs to change user and to end the tool's programs
       capAdd: ['KILL', 'SETGID', 'SETUID'],
       ...limitsOf(machine),
@@ -340,9 +370,10 @@ export async function runBox({
 
     // setup runs before the clock starts, through the proxy
     // (a command that runs past 30 minutes ends the run)
-    for (const command of job.setup) {
+    for (const step of plan.steps.filter((s) => s.id === 'setup')) {
+      const { command } = step;
       const r = await withinLimit(
-        docker.execToEnd({ name: n.tool, command, workdir: '/work' }),
+        docker.execToEnd({ name: n.tool, command, workdir: step.workdir, user: step.user }),
         setupLimitMs,
         async () => {
           await killTool();
@@ -355,15 +386,16 @@ export async function runBox({
 
     // the settings files of the connector: as fullshift, before the clock, with the run's made-up token only
     if (await hasFiles(connector)) {
+      const step = plan.steps.find((s) => s.id === 'settings');
       const r = await docker.execToEnd({
         name: n.tool,
-        command: ['node', '/fullshift/runner/home-files.mjs', '/fullshift/connector.mjs'],
+        command: step.command,
         env: {
           ANTHROPIC_BASE_URL: `http://${gateAddress}:${ready.meterPort}`,
           ...madeUp,
         },
-        workdir: '/work',
-        user: 'fullshift',
+        workdir: step.workdir,
+        user: step.user,
       });
       check();
       if (r.code !== 0) throw new Error(`The settings files of the tool could not be written: ${(r.stderr || r.stdout).trim().slice(0, 300)}`);
@@ -371,16 +403,8 @@ export async function runBox({
 
     // the clock: the host measures the minutes from the start to the end of the box program
     const boxStart = Date.now();
-    const box = docker.exec({
-      name: n.tool,
-      command: ['node', '/fullshift/runner/tool-box.mjs', '/fullshift/connector.mjs'],
-      env: {
-        FULLSHIFT_REQUEST: job.request,
-        FULLSHIFT_LIMIT_MS: String(timeStop),
-      },
-      workdir: '/work',
-      user: 'root',
-    });
+    const boxStep = plan.steps.find((s) => s.id === 'box');
+    const box = docker.exec({ name: n.tool, command: boxStep.command, env: boxStep.env, workdir: boxStep.workdir, user: boxStep.user });
     const closed = new Promise((r) => {
       box.on('error', r);
       box.on('close', r);
@@ -413,7 +437,7 @@ export async function runBox({
     else {
       // the tool ended by itself: its files are made readable before the container is killed
       ended = toolRecord?.ended ?? 'crashed';
-      if (ended !== 'time limit') await openOwnerOnlyFiles(docker, n.tool);
+      if (ended !== 'time limit') await openOwnerOnlyFiles(docker, n.tool, plan.steps);
     }
   } catch (e) {
     if (e instanceof RunAborted) ended = 'aborted';
@@ -454,12 +478,10 @@ export async function runBox({
 // what is left of the programs of fullshift is ended, then everything in /work is made readable. Both run
 // as fullshift in the tool container, so no container needs one more power. chmod -R follows no link.
 // A failure here is no reason to fail the run.
-const END_PROGRAMS = ['node', '-e', "try { process.kill(-1, 'SIGKILL'); } catch {}"];
-const OPEN_FILES = ['chmod', '-R', 'a+rX', '/work'];
-async function openOwnerOnlyFiles(docker, name) {
-  for (const command of [END_PROGRAMS, OPEN_FILES]) {
+async function openOwnerOnlyFiles(docker, name, steps) {
+  for (const step of steps.filter((s) => s.id === 'end-programs' || s.id === 'open-files')) {
     try {
-      await docker.execToEnd({ name, command, workdir: '/work', user: 'fullshift' });
+      await docker.execToEnd({ name, command: step.command, workdir: step.workdir, user: step.user });
     } catch {
       // the run goes on
     }
