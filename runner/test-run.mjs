@@ -1,4 +1,5 @@
 import { startProgram, endTree } from './process.mjs';
+import { endProgramsOf } from './end-programs.mjs';
 
 const KEEP = 4000;
 
@@ -6,12 +7,12 @@ const KEEP = 4000;
  * Runs a test command (program first, then its arguments, no shell) in a folder.
  * It is ended with all its children at the limit and after it closes.
  */
-export function runTests(command, { cwd, env, limitMs = 600000 }) {
+export function runTests(command, { cwd, env, limitMs = 600000, user }) {
   const began = Date.now();
   return new Promise((resolve) => {
     let child;
     try {
-      child = startProgram(command[0], command.slice(1), { cwd, env });
+      child = startProgram(command[0], command.slice(1), { cwd, env, ...user });
     } catch (error) {
       resolve({ ended: 'could not start', exitCode: null, minutes: 0, outputEnd: String(error.message) });
       return;
@@ -31,7 +32,10 @@ export function runTests(command, { cwd, env, limitMs = 600000 }) {
       if (done) return;
       done = true;
       clearTimeout(timer);
+      clearTimeout(afterExit);
       await endTree(child);
+      // as another user: nothing of that user stays, also a program that left the group
+      if (user?.uid !== undefined) await endProgramsOf(user.uid);
       resolve({
         ended,
         exitCode,
@@ -48,6 +52,13 @@ export function runTests(command, { cwd, env, limitMs = 600000 }) {
     child.on('error', (error) => {
       output += String(error.message);
       finish('could not start', null);
+    });
+    // a program left behind may hold the pipes open: do not wait long after the test program itself ended
+    let afterExit = null;
+    child.on('exit', (code) => {
+      afterExit = setTimeout(() => {
+        if (!timedOut) finish(code === 0 ? 'passed' : 'failed', code);
+      }, 1500);
     });
     child.on('close', (code) => {
       if (timedOut) return;

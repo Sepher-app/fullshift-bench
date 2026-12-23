@@ -1,7 +1,7 @@
 // Grading points 1 to 3 in a fresh container: after the tool's container is gone, from the
 // tool image, on its own internal network with a second gate that has no key and lets through
 // only the registries. Only this container is given the job folder (and so hidden/).
-import { chmodSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { names } from './docker.mjs';
@@ -9,6 +9,30 @@ import { names } from './docker.mjs';
 const runnerFolder = dirname(fileURLToPath(import.meta.url));
 const READY_WAIT_MS = 120000;
 const DEFAULT_LIMIT_MS = 90 * 60000;
+const LOG_WAIT_MS = 10000;
+const POINTS_MARK = 'FULLSHIFT_POINTS ';
+
+/** The points when the grader's output holds exactly one marked line with exactly the points 1, 2 and 3, each once and each true or false. */
+function takePoints(marked) {
+  const none = (reason) => ({ points: null, why: `The grader gave no points: ${reason}.` });
+  if (marked.length !== 1) return none(marked.length === 0 ? 'its output has no points line' : 'its output has more than one points line');
+  let points;
+  try {
+    points = JSON.parse(marked[0]);
+  } catch {
+    return none('the points line is not JSON');
+  }
+  if (!Array.isArray(points) || points.length !== 3) return none('there are not exactly three points');
+  const seen = new Set();
+  for (const p of points) {
+    if (p === null || typeof p !== 'object' || ![1, 2, 3].includes(p.point) || seen.has(p.point)) {
+      return none('the points are not 1, 2 and 3, each once');
+    }
+    if (typeof p.passed !== 'boolean') return none(`point ${p.point} is neither passed nor failed`);
+    seen.add(p.point);
+  }
+  return { points: [...points].sort((a, b) => a.point - b.point), why: null };
+}
 
 /** The proxy settings of a container, in capitals and in small letters (curl reads only the small ones). */
 export function proxyEnv(proxy, address) {
@@ -32,7 +56,8 @@ export async function gradeInContainer({ runId, jobFolder, toolFolder, workDir, 
   const out = `${n.graderNet}-out`;
   const runFolder = resolve(workDir, `fullshift-${runId}`);
   const scratch = join(runFolder, 'scratch');
-  const pointsFile = join(scratch, 'points.json');
+  const marked = [];
+  let graderLogs = null;
   let aborted = false;
   let graderUp = false;
   let logs = null;
@@ -48,8 +73,8 @@ export async function gradeInContainer({ runId, jobFolder, toolFolder, workDir, 
 
   try {
     if (aborted) return { points: null, why: 'The run was aborted before grading.' };
+    // nothing is written here by the grader or by any test
     mkdirSync(scratch, { recursive: true });
-    if (process.platform !== 'win32') chmodSync(scratch, 0o777);
 
     await docker.createNetwork({ runId, name: n.graderNet, internal: true, isolated: true });
     await docker.createNetwork({ runId, name: out, internal: false });
@@ -97,25 +122,38 @@ export async function gradeInContainer({ runId, jobFolder, toolFolder, workDir, 
         { source: runnerFolder, target: '/fullshift/runner', readOnly: true },
       ],
       workdir: '/fullshift/scratch',
-      command: ['node', '/fullshift/runner/grade-box.mjs', '/fullshift/job', '/fullshift/tool', '/fullshift/scratch', '/fullshift/scratch/points.json'],
+      command: ['node', '/fullshift/runner/grade-box.mjs', '/fullshift/job', '/fullshift/tool'],
+      // root, to start every test command as the user fullshift and to end its programs: no other power
+      user: 'root',
+      capAdd: ['KILL', 'SETGID', 'SETUID'],
+    });
+    graderLogs = docker.followLogs({
+      name: n.grader,
+      onLine: (line) => {
+        if (line.startsWith(POINTS_MARK)) marked.push(line.slice(POINTS_MARK.length));
+      },
     });
     let timedOut = false;
     timer = setTimeout(() => {
       timedOut = true;
       docker.kill({ name: n.grader }).catch(() => {});
     }, limitMs);
-    await docker.waitExit({ name: n.grader });
+    const exitCode = await docker.waitExit({ name: n.grader });
     clearTimeout(timer);
     timer = null;
     if (aborted) return { points: null, why: 'The run was aborted during grading.' };
     if (timedOut) return { points: null, why: 'The grading ran past its time limit.' };
-    try {
-      return { points: JSON.parse(readFileSync(pointsFile, 'utf8')), why: null };
-    } catch {
-      return { points: null, why: 'The grader gave no points.' };
-    }
+    // the last of the output arrives before the log ends
+    await Promise.race([graderLogs.closed, new Promise((r) => setTimeout(r, LOG_WAIT_MS).unref())]);
+    if (exitCode !== 0) return { points: null, why: `The grader ended with exit code ${exitCode}, so it gave no points.` };
+    return takePoints(marked);
   } finally {
     if (timer) clearTimeout(timer);
+    try {
+      if (graderLogs) await graderLogs.stop();
+    } catch {
+      // the end goes on whatever fails
+    }
     signal?.removeEventListener('abort', onAbort);
     try {
       if (logs) await logs.stop();

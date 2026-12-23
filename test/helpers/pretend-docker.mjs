@@ -145,10 +145,11 @@ export function createPretendDocker() {
       if (!name.includes(runId)) throw new Error('Name must hold the run id');
       networks.set(name, { name, runId, internal: Boolean(internal) });
     },
-    async startContainer({ runId, name, image, networks: nets = [], env = {}, mounts = [], workdir, command = [], addHosts = [] }) {
+    async startContainer({ runId, name, image, networks: nets = [], env = {}, mounts = [], workdir, command = [], addHosts = [], user, capAdd }) {
       note('startContainer', {
         runId, name, image, networks: [...nets], env: { ...env },
         mounts: mounts.map((m) => ({ ...m })), workdir, command: [...command], addHosts: [...addHosts],
+        ...(user === undefined ? {} : { user }), ...(capAdd === undefined ? {} : { capAdd: [...capAdd] }),
       });
       names(runId);
       if (!name.includes(runId)) throw new Error('Name must hold the run id');
@@ -185,6 +186,7 @@ export function createPretendDocker() {
       queueMicrotask(() => container.lines.slice().forEach(feed));
       container.listeners.add(feed);
       return {
+        closed: new Promise((resolve) => (container.exited ? resolve() : container.waiters.push(resolve))),
         async stop() {
           live = false;
           container.listeners.delete(feed);
