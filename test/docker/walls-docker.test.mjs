@@ -54,6 +54,30 @@ test('the docker create arguments give the wall settings to the tool container o
   for (const name of [n.gate, n.grader, n.graderGate]) assert.deepEqual(optsOf(name), ['no-new-privileges']);
 });
 
+test('the docker create arguments keep every power dropped but the ones asked for, and the limits', async () => {
+  const { createArgs, names } = await import('../../runner/docker.mjs');
+  const runId = 'walls-args-0002';
+  const args = createArgs({
+    runId, name: names(runId).tool, image: images.tool, user: 'fullshift', capAdd: ['KILL', 'SETGID'], pidsLimit: 77,
+    memory: 1000, cpus: 2, workdir: '/work', command: ['node', '-v'], networks: ['net-a'],
+    mounts: [{ source: '/a', target: '/b', readOnly: true }, { source: '/c', target: '/d' }],
+  });
+  const after = (flag) => args.flatMap((a, i) => (args[i - 1] === flag ? [a] : []));
+  assert.deepEqual(after('--cap-drop'), ['ALL']);
+  assert.deepEqual(after('--cap-add'), ['KILL', 'SETGID']);
+  assert.deepEqual(after('--pids-limit'), ['77']);
+  assert.deepEqual(after('--user'), ['fullshift']);
+  assert.deepEqual(after('--memory'), ['1000']);
+  assert.deepEqual(after('--cpus'), ['2']);
+  assert.deepEqual(after('--network'), ['net-a']);
+  assert.deepEqual(after('--workdir'), ['/work']);
+  assert.deepEqual(after('--mount'), ['type=bind,source=/a,target=/b,readonly', 'type=bind,source=/c,target=/d']);
+  assert.deepEqual(args.slice(-3), [images.tool, 'node', '-v']);
+  for (const field of ['securityOpt', 'seccomp', 'apparmor', 'systempaths', 'privileged']) {
+    assert.throws(() => createArgs({ runId, name: names(runId).tool, image: images.tool, [field]: true }), new RegExp(field));
+  }
+});
+
 const available = await dockerAvailable();
 
 if (!available) {
