@@ -59,6 +59,8 @@ test('Sepher starts the driver as T3 Code does, sets nothing that changes its de
     [JSON.stringify({ type: 'crashed', why: 'broke' }), { crashed: true }],
     [JSON.stringify({ type: 'other' }), null],
     ['not json', null],
+    ['null', null],
+    ['7', null],
   ];
   for (const [line, want] of lines) assert.deepEqual(started.read(line), want, line);
   assert.equal(started.answer('blue'), JSON.stringify('blue') + '\n');
