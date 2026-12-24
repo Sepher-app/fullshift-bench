@@ -29,7 +29,9 @@ before(() => {
     fs.chmodSync(file, 0o755);
   }
 });
-after(() => fs.rmSync(work, { recursive: true, force: true }));
+// Every run has ended (each test waits for the driver's close and for its engine to be gone) before the folder goes;
+// on Windows a program still in the folder holds it, so the removal tries again.
+after(() => fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
 
 const alive = (pid) => {
   try {
