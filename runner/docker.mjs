@@ -201,8 +201,11 @@ export function handOptions({ runId, name, image, folder, uid, gid }) {
 
 export async function handFolder(options) {
   await startContainer({ ...handOptions(options), dockerEnv: options.dockerEnv });
-  const code = await waitExit(options);
-  if (code !== 0) throw new Error(`The folder of the run could not be handed to ${options.uid}:${options.gid} (chown ended with code ${code}).`);
+  checkHandExit(await waitExit(options), options);
+}
+
+export function checkHandExit(code, { uid, gid }) {
+  if (code !== 0) throw new Error(`The folder of the run could not be handed to ${uid}:${gid} (chown ended with code ${code}).`);
 }
 
 function execArgs({ name, command = [], env: vars = {}, workdir, user }) {
