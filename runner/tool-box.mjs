@@ -35,6 +35,8 @@ if (process.getuid?.() === 0) {
   user = { uid: found.uid, gid: found.gid };
   env.HOME = found.home;
   env.USER = found.name;
+  // the folder of the installed tool comes last and only for the tool: this program itself never looks there
+  env.PATH = `${env.PATH}:/opt/fullshift-tools/bin`;
 }
 
 const module = await import(pathToFileURL(connectorFile).href);

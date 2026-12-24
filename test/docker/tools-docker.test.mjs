@@ -141,6 +141,18 @@ if (!available) {
       const images = await imagesForRun(tool.file, { docker: realDocker, root });
       assert.ok(images.base && images.tool && images.gate, 'imagesForRun gave no base, tool and gate');
 
+      // what Docker makes at each start is left out (/.dockerenv, /etc/mtab, hosts, hostname, resolv.conf); nothing else outside /opt and the folders everyone may write differs from the base image: no program of the system is the tool's
+      const systemOf = async (image) => {
+        const r = await runDocker(['run', '--rm', '--network', 'none', '--user', 'root', '--entrypoint', 'sh', image, '-c',
+          'find / -xdev \\( -path /opt -o -path /proc -o -path /sys -o -path /dev -o -path /tmp -o -path /var/tmp -o -path /home/fullshift-build -o -path /.dockerenv -o -path /etc/mtab -o -path /etc/hosts -o -path /etc/hostname -o -path /etc/resolv.conf \\) -prune -o \\( -type f -o -type l \\) -print0 | sort -z | xargs -0 -r stat -c "%n %F %s %Y %u %a" ; sha256sum /usr/local/bin/node']);
+        assert.equal(r.code, 0, 'the system files could not be listed');
+        assert.ok(r.stdout.split('\n').length > 1000, 'too few system files were listed');
+        return r.stdout;
+      };
+      const [withTool, clean] = [await systemOf(images.tool), await systemOf(images.base)].map((text) => new Set(text.split('\n')));
+      const changed = [...withTool].filter((l) => !clean.has(l)).concat([...clean].filter((l) => !withTool.has(l)));
+      assert.deepEqual(changed.slice(0, 10), [], `installing ${tool.name} changed files of the system`);
+
       const dir = scratch();
       const folder = join(dir, 'a-job');
       cpSync(join(root, 'test', 'sample-job'), folder, { recursive: true });
