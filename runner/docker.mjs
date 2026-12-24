@@ -18,6 +18,8 @@ export function names(runId) {
   return {
     label: `fullshift.run=${runId}`,
     tool: `${base}-tool`,
+    chownIn: `${base}-chown-in`,
+    chownOut: `${base}-chown-out`,
     gate: `${base}-gate`,
     grader: `${base}-grader`,
     graderGate: `${base}-grader-gate`,

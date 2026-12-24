@@ -36,6 +36,35 @@ const ROOT_NODE = '/usr/local/bin/node';
 const ROOT_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 const END_PROGRAMS = ['node', '-e', "try { process.kill(-1, 'SIGKILL'); } catch {}"];
 const OPEN_FILES = ['chmod', '-R', 'a+rX', '/work'];
+/** The number and group number of the user fullshift in the tool's image (docker/tool.Dockerfile). The one place in runner. */
+export const TOOL_ID = 64001;
+const CHOWN = '/usr/bin/chown';
+
+/**
+ * The short container that hands /work to an owner (Linux only: Docker on Windows and Mac hides owners).
+ * Only the fixed chown runs in it, as root, with two powers, no network, no variables and only /work.
+ * No code of the tool or the job ever runs in it. chown -hR follows no link.
+ */
+export function chownContainer({ runId, name, image, folder, uid, gid }) {
+  return {
+    runId,
+    name,
+    image,
+    networks: ['none'],
+    env: {},
+    mounts: [{ source: folder, target: '/work' }],
+    workdir: '/',
+    command: [CHOWN, '-hR', `${uid}:${gid}`, '/work'],
+    user: 'root',
+    capAdd: ['CHOWN', 'DAC_READ_SEARCH'],
+  };
+}
+
+async function handOver(docker, options) {
+  await docker.startContainer(chownContainer(options));
+  const code = await docker.waitExit({ name: options.name });
+  if (code !== 0) throw new Error(`The folder of the run could not be handed to ${options.uid}:${options.gid} (chown ended with code ${code}).`);
+}
 
 /**
  * The steps in the tool's container, in the order they run, each with the user it runs as.
@@ -229,6 +258,7 @@ export async function runBox({
   cpus,
   memory,
   setupLimitMs = SETUP_LIMIT_MS,
+  platform = process.platform,
 }) {
   await refuseBadPay({ pay, planToken, connector });
   const connectorModule = await import(pathToFileURL(resolve(connector)).href).catch(() => ({}));
@@ -265,6 +295,9 @@ export async function runBox({
     if (aborted) throw new RunAborted();
   };
 
+  const onLinux = platform === 'linux';
+  let handedToTool = false;
+  let ownerNote = null;
   let toolRecord = null;
   let gateRecord = { meter: null, hosts: [] };
   let ended = null;
@@ -335,6 +368,12 @@ export async function runBox({
 
     // the run's made-up token: a plan token name on a plan, the key name on a key
     const madeUp = onPlan ? { CLAUDE_CODE_OAUTH_TOKEN: ready.token } : { ANTHROPIC_API_KEY: ready.token };
+    // on Linux the folder is the person's: the tool's user gets it before the tool's container starts
+    if (onLinux) {
+      handedToTool = true;
+      await handOver(docker, { runId, name: n.chownIn, image: images.tool, folder: folders.work, uid: TOOL_ID, gid: TOOL_ID });
+      check();
+    }
     // the tool's container: only the inner network, only its own folder and the files it needs
     const runnerMounts = ['tool-box.mjs', 'run-tool.mjs', 'process.mjs', 'home-files.mjs'].map((file) => ({
       source: join(runnerFolder, file),
@@ -454,6 +493,14 @@ export async function runBox({
     };
     // nothing the tool left running may change the folder while it is copied or graded
     if (toolUp) await quietly(() => killTool());
+    // the folder goes back to the person, so it can be copied, graded and removed
+    if (handedToTool) {
+      try {
+        await handOver(docker, { runId, name: n.chownOut, image: images.tool, folder: folders.work, uid: process.getuid?.() ?? 0, gid: process.getgid?.() ?? 0 });
+      } catch (e) {
+        ownerNote = `The files of the run could not be handed back to the person who started it: ${e.message}`;
+      }
+    }
     // the gate is stopped, not killed, so it writes its record
     if (gateUp) await quietly(() => docker.stop({ name: n.gate, seconds: 10 }));
     if (logs) await quietly(() => logs.stop());
@@ -471,7 +518,7 @@ export async function runBox({
     await quietly(() => rmSync(runFolder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   }
   if (failure) throw failure;
-  return { runId, tool: toolRecord, gate: gateRecord, ended, toolFolder, minutes, machine };
+  return { runId, tool: toolRecord, gate: gateRecord, ended, toolFolder, minutes, machine, ownerNote };
 }
 
 // A tool may leave a file only its owner can read, as many editors do. After the tool has ended in time,
@@ -582,6 +629,7 @@ async function gradedRun(options, secondTry) {
         : 'The plan reached its limit. This is not the tool\'s failure, so the run is not scored.';
     }
   }
+  if (box.ownerNote) why = [why, box.ownerNote].filter(Boolean).join(' ');
   const failures = Object.values(meter?.makerFailures ?? {}).reduce((a, b) => a + b, 0);
   const broken = !finished && !planLimit && failures > 0 && box.ended !== 'aborted';
   const machine = box.machine;
