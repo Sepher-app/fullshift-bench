@@ -148,3 +148,49 @@ test('a run really starts the tool container and the job\'s setup as fullshift a
   assert.match(box.command[0], /^\/usr\/(local\/)?bin\/node$/);
   assert.match(box.env.PATH, /^\/usr\/local\/sbin:/);
 });
+
+
+let ownerCounter = 0;
+async function runOnPlatform(platform, docker) {
+  const dir = resolve('test', '.work', `rootowner-${process.pid}-${ownerCounter++}`);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(join(dir, 'work'), { recursive: true });
+  mkdirSync(join(dir, 'out'), { recursive: true });
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const job = join(dir, 'a-job');
+  cpSync(resolve('test', 'sample-job'), job, { recursive: true });
+  const file = join(job, 'job.json');
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), request: 'finish' }));
+  const m = await startFakeModelMaker({
+    status: 200,
+    json: { type: 'message', model: 'claude-opus-5-6', usage: { input_tokens: 10, output_tokens: 10 } },
+  });
+  cleanups.push(() => m.close());
+  return runOnce({
+    job, connector, key: KEY, model: 'claude-opus-5-6', outDir: join(dir, 'out'), workDir: join(dir, 'work'), docker, images,
+    timeLimitMs: 60000, upstream: m.url, platform, mayRetry: async () => false,
+  });
+}
+const chownStarts = (docker) => docker.calls.filter((c) => c.fn === 'startContainer' && c.command[0] === '/usr/bin/chown');
+
+test('a hand-over that ends with code 0 lets a Linux run go on and the folder is handed twice', { timeout: 90000 }, async () => {
+  const docker = createPretendDocker();
+  await runOnPlatform('linux', docker);
+  assert.equal(chownStarts(docker).length, 2);
+});
+
+test('on Windows and Mac a run hands nothing over, neither to the tool nor back', { timeout: 90000 }, async () => {
+  for (const platform of ['win32', 'darwin']) {
+    const docker = createPretendDocker();
+    await runOnPlatform(platform, docker);
+    assert.equal(chownStarts(docker).length, 0, platform);
+  }
+});
+
+test('when handing the folder to the tool fails on Linux, it is still handed back to the person', { timeout: 90000 }, async () => {
+  const docker = createPretendDocker();
+  const real = docker.waitExit;
+  docker.waitExit = async (o) => (o.name.endsWith('-chown-in') ? 1 : real(o));
+  await assert.rejects(runOnPlatform('linux', docker), /could not be handed to 64001:64001/);
+  assert.equal(chownStarts(docker).length, 2);
+});
