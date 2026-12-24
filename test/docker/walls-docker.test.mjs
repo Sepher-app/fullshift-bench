@@ -18,6 +18,14 @@ const images = { tool: 'fullshift-tool:test', gate: 'fullshift-gate:test' };
 const connector = join(root, 'test', 'stand-ins', 'walls-probe.mjs');
 const MODES = ['outside', 'bwrap', 'userns'];
 
+// needs no Docker: the Docker test files disturb each other when they run at once (one saw the
+// containers of the other), so test:docker must run them one file at a time
+test('npm run test:docker runs the Docker test files one at a time', () => {
+  const script = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts['test:docker'];
+  assert.match(script, /--test-concurrency=1(\s|$)/, 'test:docker has no --test-concurrency=1: ' + script);
+  assert.match(script, /test\/docker\/\*\.test\.mjs/, 'test:docker no longer names test/docker/*.test.mjs: ' + script);
+});
+
 function runDocker(args) {
   return new Promise((resolvePromise, reject) => {
     const child = startProgram('docker', args, { cwd: root, env: process.env });
