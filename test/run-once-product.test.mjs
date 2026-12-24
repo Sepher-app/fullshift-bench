@@ -50,21 +50,26 @@ async function maker() {
 // A tar.gz with one file, written by hand (ustar header).
 function archive() {
   const data = Buffer.from('#!/bin/sh\necho sepher\n');
-  const h = Buffer.alloc(512);
-  h.write('sepher', 0, 100);
-  h.write('0000755\0', 100);
-  h.write('0000000\0', 108);
-  h.write('0000000\0', 116);
-  h.write(data.length.toString(8).padStart(11, '0') + '\0', 124);
-  h.write('00000000000\0', 136);
-  h.write('        ', 148);
-  h.write('0', 156);
-  h.write('ustar\0', 257);
-  h.write('00', 263);
-  let sum = 0;
-  for (const b of h) sum += b;
-  h.write(sum.toString(8).padStart(6, '0') + '\0 ', 148);
-  return zlib.gzipSync(Buffer.concat([h, data, Buffer.alloc(512 - data.length), Buffer.alloc(1024)]));
+  const header = (name, size, type, mode) => {
+    const h = Buffer.alloc(512);
+    h.write(name, 0, 100);
+    h.write(mode, 100);
+    h.write('0000000\0', 108);
+    h.write('0000000\0', 116);
+    h.write(size.toString(8).padStart(11, '0') + '\0', 124);
+    h.write('00000000000\0', 136);
+    h.write('        ', 148);
+    h.write(type, 156);
+    h.write('ustar\0', 257);
+    h.write('00', 263);
+    let sum = 0;
+    for (const b of h) sum += b;
+    h.write(sum.toString(8).padStart(6, '0') + '\0 ', 148);
+    return h;
+  };
+  return zlib.gzipSync(Buffer.concat([
+    header('sepher/bin/sepher', data.length, '0', '0000755\0'), data, Buffer.alloc(512 - data.length), Buffer.alloc(1024),
+  ]));
 }
 
 // A stand-in for the maker's address. Records every request.
@@ -116,7 +121,7 @@ test('a tool with a product gets its hosts, a read-only mount and the key in its
   const real = r.docker.startContainer;
   r.docker.startContainer = async (o) => {
     const mount = (o.mounts ?? []).find((x) => x.target === '/opt/sepher');
-    if (mount) mountSeen.push({ source: mount.source, there: existsSync(mount.source) && readdirSync(mount.source).includes('sepher') });
+    if (mount) mountSeen.push({ source: mount.source, there: existsSync(mount.source) && readdirSync(mount.source).includes('bin') });
     return real(o);
   };
   const result = await r.promise();

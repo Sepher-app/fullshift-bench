@@ -141,8 +141,34 @@ function writeEntries(entries, folder) {
   }
 }
 
-export async function fetchProduct({ product, key, arch, folder, fetch = globalThis.fetch, signal } = {}) {
+/** The archive holds exactly one top folder, named like the last part of `into`; it is taken off. */
+function takeOffTop(entries, top) {
+  const out = [];
+  const inside = (rel) => rel.startsWith(`${top}/`);
+  const strip = (rel) => rel.slice(top.length + 1);
+  for (const e of entries) {
+    if (e.rel === top) {
+      if (e.type !== 'dir') throw new Error(`The archive must hold the folder ${top}, not a file of that name`);
+      continue;
+    }
+    if (!inside(e.rel)) throw new Error(`The archive must hold only the one top folder ${top}: found ${e.rel}`);
+    if (e.type === 'symlink') {
+      const target = path.posix.normalize(path.posix.join(path.posix.dirname(e.rel), e.link.replace(/\\/g, '/')));
+      if (!inside(target) && target !== top) throw new Error(`The archive has a link that leaves the folder: ${e.rel}`);
+      out.push({ ...e, rel: strip(e.rel) });
+    } else if (e.type === 'hardlink') {
+      if (!inside(e.target)) throw new Error(`The archive has a link that leaves the folder: ${e.rel}`);
+      out.push({ ...e, rel: strip(e.rel), target: strip(e.target) });
+    } else out.push({ ...e, rel: strip(e.rel) });
+  }
+  if (out.length === 0) throw new Error(`The archive must hold the one top folder ${top}`);
+  return out;
+}
+
+export async function fetchProduct({ product, key, arch, folder, fetch = globalThis.fetch, signal: callerSignal, limitMs = 600000 } = {}) {
   const scrub = scrubber(key);
+  const timer = AbortSignal.timeout(limitMs);
+  const signal = callerSignal ? AbortSignal.any([callerSignal, timer]) : timer;
   try {
     if (!['x64', 'arm64'].includes(arch)) throw new Error(`No build of this tool for ${String(arch)}`);
     if (!/^https:\/\//.test(product.url)) throw new Error('The product address must be https');
@@ -163,7 +189,7 @@ export async function fetchProduct({ product, key, arch, folder, fetch = globalT
     if (!want) throw new Error(`SHA256SUMS has no line for ${file}`);
     const archive = await get(file);
     if (createHash('sha256').update(archive).digest('hex') !== want) throw new Error(`${file} does not match its SHA256SUMS line`);
-    const entries = readTar(zlib.gunzipSync(archive));
+    const entries = takeOffTop(readTar(zlib.gunzipSync(archive)), path.posix.basename(product.into));
     try {
       writeEntries(entries, folder);
     } catch (err) {
@@ -172,6 +198,9 @@ export async function fetchProduct({ product, key, arch, folder, fetch = globalT
     }
   } catch (err) {
     emptyFolder(folder);
+    if (timer.aborted && !callerSignal?.aborted) {
+      throw new Error('fetching the product took longer than 10 minutes');
+    }
     const e = new Error(scrub(err?.message ?? err));
     throw e;
   }

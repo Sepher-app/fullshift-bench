@@ -80,11 +80,16 @@ async function run(archive, extra = {}) {
   return { p, folder, f };
 }
 
-const good = () => tar([
+// The real archive shape: everything sits in one top folder named like the end of `into`.
+const inTool = (entries) => entries.map((e) => (e.name.startsWith('/') ? e : {
+  ...e, name: `tool/${e.name}`, ...(e.type === '1' ? { link: `tool/${e.link}` } : {}),
+}));
+
+const good = () => tar(inTool([
   { name: 'bin/', type: '5', mode: 0o755 },
   { name: 'bin/tool', data: '#!/bin/sh\necho hi\n', mode: 0o755 },
   { name: 'README', data: 'hello' },
-]);
+]));
 
 const goodConnector = { hosts: ['feed.example.test'], product: PRODUCT };
 
@@ -160,7 +165,7 @@ test('archives that reach outside their folder are refused and leave nothing', a
     'fifo': [{ name: 'f', type: '6' }],
   };
   for (const [label, entries] of Object.entries(bad)) {
-    const { p, folder } = await run(tar([{ name: 'first', data: 'ok' }, ...entries]));
+    const { p, folder } = await run(tar([...inTool([{ name: 'first', data: 'ok' }]), ...inTool(entries)]));
     await assert.rejects(p, undefined, label);
     assert.ok(!fs.existsSync(folder) || fs.readdirSync(folder).length === 0, `${label} left files`);
     assert.ok(!fs.existsSync(path.join(path.dirname(folder), 'x')), label);
@@ -176,7 +181,7 @@ function paxRecord(k, v) {
 
 test('a long name given in a pax header is used for the file that follows', async () => {
   const archive = tar([
-    { name: 'PaxHeader', type: 'x', data: paxRecord('path', 'deep/er/real-name') },
+    { name: 'PaxHeader', type: 'x', data: paxRecord('path', 'tool/deep/er/real-name') },
     { name: 'short', data: 'hi' },
   ]);
   const { p, folder } = await run(archive);
@@ -186,17 +191,17 @@ test('a long name given in a pax header is used for the file that follows', asyn
 });
 
 test('a folder entry whose parent has no entry of its own is made, and a repeated one is fine', async () => {
-  const { p, folder } = await run(tar([
+  const { p, folder } = await run(tar(inTool([
     { name: 'a/b/', type: '5', mode: 0o755 },
     { name: 'a/b/', type: '5', mode: 0o755 },
     { name: 'a/b/f', data: 'x' },
-  ]));
+  ])));
   await p;
   assert.equal(fs.readFileSync(path.join(folder, 'a', 'b', 'f'), 'utf8'), 'x');
 });
 
 test('an archive cut short in the middle of a file is refused', async () => {
-  const whole = zlib.gunzipSync(tar([{ name: 'big', data: 'x'.repeat(2000) }]));
+  const whole = zlib.gunzipSync(tar([{ name: 'tool/big', data: 'x'.repeat(2000) }]));
   const { p, folder } = await run(zlib.gzipSync(whole.subarray(0, 512 + 100)));
   await assert.rejects(p, /cut short/);
   assert.ok(!fs.existsSync(folder) || fs.readdirSync(folder).length === 0);
