@@ -78,6 +78,42 @@ test('the box program is the only root step and runs node from a fixed place wit
   assert.ok(!['/work', '/tmp'].includes(box.workdir) && !box.workdir.startsWith('/work/') && !box.workdir.startsWith('/home/'), `workdir ${box.workdir}`);
 });
 
+test('without settings files the plan has no settings step', () => {
+  const { steps } = runOnceModule.toolContainerSteps({ setup: [], request: 'finish', limitMs: 60000 });
+  assert.deepEqual(steps.map((s) => s.id), ['box', 'end-programs', 'open-files']);
+});
+
+test('a run with settings files writes them with the settings step and opens the folder after a normal end', { timeout: 120000 }, async () => {
+  const dir = resolve('test', '.work', `root-steps-files-${process.pid}`);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(join(dir, 'work'), { recursive: true });
+  mkdirSync(join(dir, 'out'), { recursive: true });
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }));
+  const job = join(dir, 'a-job');
+  cpSync(resolve('test', 'sample-job'), job, { recursive: true });
+  const file = join(job, 'job.json');
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), request: 'finish', setup: [['node', '-e', '0']] }));
+  const m = await startFakeModelMaker({
+    status: 200,
+    json: { type: 'message', model: 'claude-opus-5-6', usage: { input_tokens: 10, output_tokens: 1000 } },
+  });
+  cleanups.push(() => m.close());
+  const docker = createPretendDocker();
+  const execs = [];
+  const { exec, execToEnd } = docker;
+  docker.exec = (o) => { execs.push(o); return exec(o); };
+  docker.execToEnd = (o) => { execs.push(o); return execToEnd(o); };
+  await runOnce({
+    job, connector: resolve('test', 'stand-ins', 'files-connector.mjs'), key: KEY, model: 'claude-opus-5-6',
+    outDir: join(dir, 'out'), workDir: join(dir, 'work'), docker, images,
+    timeLimitMs: 60000, upstream: m.url, reviewer: async () => ({ verdict: 'merge', reason: 'ok' }),
+  });
+  const settings = execs.find((o) => o.command.includes('/fullshift/runner/home-files.mjs'));
+  assert.ok(settings, 'the settings files were never written');
+  assert.equal(settings.user, 'fullshift');
+  assert.ok(execs.some((o) => o.command[0] === 'chmod' && o.command.includes('/work')), 'the folder was not opened after the tool ended');
+});
+
 test('a run really starts the tool container and the job\'s setup as fullshift and the box program with a fixed PATH', { timeout: 120000 }, async () => {
   const dir = resolve('test', '.work', `root-steps-${process.pid}`);
   rmSync(dir, { recursive: true, force: true });
