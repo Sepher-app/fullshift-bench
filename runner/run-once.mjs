@@ -693,6 +693,9 @@ export async function runOnce(options) {
     last = await gradedRun(options, true);
     records.push(last.record);
   }
-  const { runId, tool, gate, ended, toolFolder } = last.box;
+  const { runId, gate, ended, toolFolder } = last.box;
+  const tool = last.box.tool && last.box.product
+    ? JSON.parse(scrubText(JSON.stringify(last.box.tool), [options.productKey]))
+    : last.box.tool;
   return { record: last.record, records, runId, tool, gate, ended, toolFolder };
 }
