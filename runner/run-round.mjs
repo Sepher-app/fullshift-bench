@@ -3,7 +3,8 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { productKeyProblem, productOf } from './product.mjs';
 import { startCostMeter } from './cost-meter.mjs';
 import { KINDS, loadPrices } from './meter-usage.mjs';
 import { makeReviewer } from './reviewer.mjs';
@@ -31,6 +32,7 @@ export async function runRound({
   slots,
   key,
   planToken,
+  productKeys = {},
   runOne = runOnce,
   upstream = DEFAULT_UPSTREAM,
   outDir,
@@ -59,7 +61,17 @@ export async function runRound({
     connectors[name] = resolve(connectorOf(name));
     if (!existsSync(connectors[name])) throw new Error(`The tool "${name}" has no connector file: ${connectors[name]}`);
   }
-  const scrub = (text) => [key, planToken].reduce((s, secret) => (secret ? s.split(secret).join('[key]') : s), String(text));
+  // a connector with a product needs its key; a real round without a good one is refused before any run
+  const products = {};
+  for (const name of round.tools) {
+    const product = productOf(await import(pathToFileURL(connectors[name]).href));
+    products[name] = product;
+    if (product && !standIn) {
+      const problem = productKeyProblem(product, productKeys[product.key]);
+      if (problem) throw new Error(problem);
+    }
+  }
+  const scrub = (text) => [key, planToken, ...Object.values(productKeys)].reduce((s, secret) => (secret ? s.split(secret).join('[key]') : s), String(text));
   const jobOf = (slot) => round.jobs.find((j) => j.id === plan.runs[slot].job);
   const maxOf = (slot) => runMaxUsd(round, jobOf(slot), plan.runs[slot].tool);
 
@@ -122,6 +134,7 @@ export async function runRound({
         key,
         pay,
         ...(pay === 'plan' ? { planToken } : {}),
+        ...(products[run.tool] && productKeys[products[run.tool].key] ? { productKey: productKeys[products[run.tool].key] } : {}),
         upstream,
         model: round.model,
         outDir,

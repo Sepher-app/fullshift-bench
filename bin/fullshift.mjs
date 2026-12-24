@@ -3,7 +3,8 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { productKeyProblem, productOf } from '../runner/product.mjs';
 import * as docker from '../runner/docker.mjs';
 import { runOnce, paysOf } from '../runner/run-once.mjs';
 import { imagesForRun } from '../runner/images.mjs';
@@ -331,9 +332,10 @@ if (!existsSync(connector)) usageError(`No connector found for: ${args.connector
 
 const key = process.env.ANTHROPIC_API_KEY;
 const planToken = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+let productKeyValue;
 const hide = (text) => {
   let out = String(text);
-  for (const [secret, word] of [[key, '[key]'], [planToken, '[token]']]) if (secret) out = out.split(secret).join(word);
+  for (const [secret, word] of [[key, '[key]'], [planToken, '[token]'], [productKeyValue, '[key]']]) if (secret) out = out.split(secret).join(word);
   return out;
 };
 if (!key) {
@@ -351,6 +353,15 @@ if (pay === 'plan') {
   if ((await paysOf(connector)) !== 'plan') {
     fail(`The connector ${args.connector} cannot run on a plan: only a connector that starts the unchanged Claude Code may run on a plan. Use --pay key.`);
   }
+}
+// a tool with a product needs its key; it is read from the environment and refused in one line when it is not good
+const product = productOf(await import(pathToFileURL(connector).href));
+const productKey = product ? process.env[product.key] : undefined;
+productKeyValue = productKey;
+if (product) {
+  const problem = productKeyProblem(product, productKey);
+  if (problem) fail(hide(problem));
+  delete process.env[product.key];
 }
 if (!(await docker.isAvailable())) fail('Docker is not available. Start Docker and try again.');
 
@@ -382,6 +393,7 @@ try {
     key,
     pay,
     planToken: pay === 'plan' ? planToken : undefined,
+    ...(productKey ? { productKey } : {}),
     upstream: UPSTREAM,
     model: args.model,
     outDir,

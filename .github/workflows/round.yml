@@ -1,7 +1,7 @@
 # A round: started by hand, from main only, on GitHub's own machines. One machine for each run.
 # Values a person types reach the shell only through env:. Nothing is published.
-# The key (ANTHROPIC_API_KEY) and the plan token (CLAUDE_CODE_OAUTH_TOKEN) go to the run step only, and only
-# in a real round. The plan job is told only yes or no (FULLSHIFT_HAS_KEY, FULLSHIFT_HAS_PLAN).
+# The key (ANTHROPIC_API_KEY), the plan token (CLAUDE_CODE_OAUTH_TOKEN) and the key of Sepher (SEPHER_KEY)
+# go to the run step only, and only in a real round. The plan job is told only yes or no (FULLSHIFT_HAS_KEY, FULLSHIFT_HAS_PLAN).
 # Artifacts of a public repository can be downloaded by anyone: in a real round everything uploaded is
 # first put in one file encrypted with the secret FULLSHIFT_RECORDS_KEY of the environment round.
 name: Round
@@ -115,6 +115,7 @@ jobs:
           FULLSHIFT_REALLY: ${{ inputs.really }}
           ANTHROPIC_API_KEY: ${{ inputs.really == 'run' && secrets.ANTHROPIC_API_KEY || '' }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.really == 'run' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          SEPHER_KEY: ${{ inputs.really == 'run' && secrets.SEPHER_KEY || '' }}
           FULLSHIFT_RECORDS_KEY: ${{ inputs.really == 'run' && secrets.FULLSHIFT_RECORDS_KEY || '' }}
         run: node tools/run-round.mjs "rounds/$ROUND.json" --slots "$SLOT" --out "records/slot-$SLOT"
       - name: Put the records of a real round in one encrypted file
