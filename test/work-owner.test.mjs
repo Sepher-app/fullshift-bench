@@ -49,6 +49,7 @@ test('on Linux /work is handed to the tool before its container starts, and back
   assert.deepEqual([first.uid, first.gid], [TOOL_ID, TOOL_ID]);
   assert.deepEqual([second.uid, second.gid], [process.getuid?.() ?? 0, process.getgid?.() ?? 0]);
   assert.equal(first.folder, second.folder);
+  assert.deepEqual([first.image, second.image], [images.gate, images.gate], 'never the image of the tool');
   assert.ok(at((c) => c === first) < at((c) => c.fn === 'startContainer' && c.name.endsWith('-tool')));
   assert.ok(at((c) => c === second) > at((c) => c.fn === 'kill' && c.name.endsWith('-tool')));
 });
@@ -57,7 +58,7 @@ test('the short container runs only the fixed chown, as root with two powers, no
   const o = handOptions({ runId: 'abcdef012345', name: 'fullshift-abcdef012345-chown-in', image: 'i', folder: '/f', uid: 1, gid: 2 });
   assert.deepEqual(o.command, ['/usr/bin/chown', '-hR', '1:2', '/work']);
   assert.deepEqual([o.user, o.workdir, o.networks, o.env], ['root', '/', ['none'], {}]);
-  assert.deepEqual(o.capAdd, ['CHOWN', 'DAC_READ_SEARCH']);
+  assert.deepEqual(o.capAdd, ['CHOWN', 'DAC_OVERRIDE'], 'DAC_READ_SEARCH would open any file of the disk');
   assert.deepEqual(o.mounts, [{ source: '/f', target: '/work' }]);
   assert.ok(!createArgs(o).join(' ').includes('seccomp'), 'it got the settings of the walls');
 });
