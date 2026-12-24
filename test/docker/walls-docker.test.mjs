@@ -191,18 +191,11 @@ if (!available) {
   }
 
   test('/proc/keys names no keyring but those of the user fullshift', { timeout: 900000 }, async () => {
-<<<<<<< HEAD
-    const { keys, uid } = await probe();
-    assert.notEqual(uid, 0, 'the tool runs as root');
-    // the container's own session keyring (owner 0, _ses. and the 64 hex letters of its id) is the one exception
-    const session = keys.entries.filter((k) => Number(k.uid) === 0 && /^_ses\.[0-9a-f]{64}$/.test(k.description));
-=======
     const { keys, uid, containerId } = await probe();
     assert.match(String(containerId), /^[0-9a-f]{64}$/, 'the id of the container was not found');
     assert.notEqual(uid, 0, 'the tool runs as root');
     // the container's own session keyring (owner 0, _ses. and the 64 hex letters of its id) is the one exception
     const session = keys.entries.filter((k) => Number(k.uid) === 0 && k.description === `_ses.${containerId}: empty`);
->>>>>>> sepher/walls-inside-the-box-adb701ce
     assert.ok(session.length <= 1, 'more than one session keyring of root is listed');
     for (const key of keys.entries) {
       if (session.includes(key)) continue;
@@ -219,14 +212,11 @@ if (!available) {
     }
   });
 
-<<<<<<< HEAD
-=======
   test('programs that ended leave the list of programs, so a long run never fills its limit', { timeout: 900000 }, async () => {
     const { deadLeft } = await probe();
     assert.ok(deadLeft < 10, `${deadLeft} programs that ended still hold a place`);
   });
 
->>>>>>> sepher/walls-inside-the-box-adb701ce
   test('no folder of the box program fixed PATH can be written by fullshift', { timeout: 900000 }, async () => {
     const { pathWritable } = await probe();
     assert.deepEqual(pathWritable, []);

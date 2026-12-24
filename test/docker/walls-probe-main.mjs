@@ -200,15 +200,6 @@ result.bwrap = {
 
 const markers = JSON.stringify([canary, fileMarker]);
 const ordered = Object.entries(cases).sort(([, a], [, b]) => Number(Boolean(a.last)) - Number(Boolean(b.last)));
-<<<<<<< HEAD
-for (const [name, { argv, modes = ['outside', 'bwrap', 'userns'] }] of ordered) {
-  result.cases[name] = {};
-  for (const mode of modes) result.cases[name][mode] = attempt(mode, argv);
-}
-for (const mode of ['outside', 'bwrap', 'userns']) {
-  result.clean[mode] = attempt(mode, inline(seeProbe), { env: { FULLSHIFT_WALLS_MARKERS: markers } });
-}
-=======
 const MODES = ['outside', 'bwrap', 'userns'];
 // the look goes before the case that fills the list of programs: what that one leaves behind can keep a new node from starting
 for (const mode of MODES) {
@@ -229,7 +220,6 @@ result.deadLeft = fs.readdirSync('/proc').filter((p) => /^\d+$/.test(p)).filter(
 
 // the id of this container, from the file Docker mounts as /etc/hostname
 result.containerId = /\/containers\/([0-9a-f]{64})\/hostname/.exec(fs.readFileSync('/proc/self/mountinfo', 'utf8'))?.[1] ?? null;
->>>>>>> sepher/walls-inside-the-box-adb701ce
 
 // the names /proc/keys shows: only the keys of our own user
 try {
