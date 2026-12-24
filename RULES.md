@@ -65,3 +65,5 @@ Anyone can run the same jobs on their own computer. Computers differ in speed an
 ## Same for every tool
 
 The same model as lead, the same kind of machine, the tool's settings as shipped, its version written down. Every tool runs in the same closed box: it sees only the job, and reaches only the model and the package servers the job needs. Inside the box a tool may build walls of its own around its workers, since some tools do; the box allows this to every tool alike, and never to the grader. All changes, scores and token counts are published. Request texts are not, since they can hold a tool's own closed prompts.
+
+**One difference, for Sepher.** Sepher is a paid program that starts no work until its maker's server says its key is live. So its box may also reach that one server, `cloud.sepher.app`, and holds that key. No other tool gets either. The server only checks the key: it gives no model and no answers. Each time Sepher asks a person something counts as a hand step, its ask to merge the finished work too.
