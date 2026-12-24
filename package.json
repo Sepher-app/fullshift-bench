@@ -19,7 +19,7 @@
   ],
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "test:docker": "node --test --test-concurrency=1 test/docker/*.test.mjs",
+    "test:docker": "node --test test/docker/*.test.mjs",
     "example": "node tools/example.mjs",
     "site": "node tools/serve.mjs"
   }
