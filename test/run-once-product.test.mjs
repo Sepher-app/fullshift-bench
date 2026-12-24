@@ -200,6 +200,40 @@ test('the product folder is gone after a crash and after an abort, and a fetch e
   assert.deepEqual(readdirSync(broken.workDir).filter((n) => n.startsWith('fullshift-')), []);
 });
 
+test('an error from docker keeps its words but never the key, and a thrown non-error comes out as it went in', { timeout: 90000 }, async () => {
+  const m = await maker();
+  const withKey = run({ upstream: m.url });
+  withKey.docker.createNetwork = async () => { throw new Error(`network failed for ${KEY}`); };
+  await assert.rejects(withKey.promise(), (e) => {
+    assert.ok(e instanceof Error);
+    assert.ok(!e.message.includes(KEY), 'the key is in the error');
+    assert.match(e.message, /network failed/);
+    return true;
+  });
+  const plain = run({ upstream: m.url });
+  plain.docker.createNetwork = async () => { throw 'plain words'; }; // eslint-disable-line no-throw-literal
+  await assert.rejects(plain.promise(), (e) => e === 'plain words');
+});
+
+test('the processor Docker names is read as x64, arm64 or nothing', { timeout: 60000 }, async () => {
+  const { architecture } = await import('../runner/docker.mjs');
+  const bin = join(scratch(), 'bin');
+  mkdirSync(bin, { recursive: true });
+  const isWin = process.platform === 'win32';
+  if (isWin) {
+    writeFileSync(join(bin, 'docker.cmd'), '@echo off\r\ntype "%~dp0arch.json"\r\n');
+  } else {
+    writeFileSync(join(bin, 'docker'), '#!/bin/sh\ncat "$(dirname "$0")/arch.json"\n', { mode: 0o755 });
+  }
+  const env = { PATH: [bin, process.env.PATH ?? ''].join(isWin ? ';' : ':') };
+  if (isWin) env.SystemRoot = process.env.SystemRoot;
+  const table = [['x86_64', 'x64'], ['amd64', 'x64'], ['AMD64', 'x64'], ['aarch64', 'arm64'], ['arm64', 'arm64'], ['riscv64', null], ['', null]];
+  for (const [name, want] of table) {
+    writeFileSync(join(bin, 'arch.json'), JSON.stringify({ Architecture: name }));
+    assert.equal(await architecture({ dockerEnv: env }), want, `for ${JSON.stringify(name)}`);
+  }
+});
+
 test('a tool without a product gets neither the key nor the hosts of another tool, and its record has no toolHosts', { timeout: 90000 }, async () => {
   const m = await maker();
   const fetched = feed();
