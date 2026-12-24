@@ -126,7 +126,7 @@ if (args[0] === 'engine') {
       const fail = (code, message) => reply(200, { ok: false, error: { code, message } });
       const prefix = '/v1/call/';
       if (req.method !== 'POST' || !req.url.startsWith(prefix)) {
-        log({ type: 'engine', name: null, path: req.url, authorized: false, request: null, engineEnv });
+        log({ type: 'engine', name: req.url, path: req.url, authorized: false, request: null, engineEnv });
         return reply(404, { error: 'not found' });
       }
       const name = req.url.slice(prefix.length);
