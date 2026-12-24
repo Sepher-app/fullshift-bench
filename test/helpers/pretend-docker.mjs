@@ -167,10 +167,16 @@ export function createPretendDocker() {
       if (container.gate) {
         await runGate(container);
       } else if (command.length) {
-        const child = launch(container, command, {}, workdir);
+        // the first program of the tool's container needs Linux: here a program that only waits stands in for it
+        const shown = command[0] === 'python3' ? ['node', '-e', 'setInterval(() => {}, 1000)'] : command;
+        const child = launch(container, shown, {}, workdir);
         child.stdout.on('data', (d) => String(d).split(/\r?\n/).filter(Boolean).forEach((l) => say(container, l)));
         child.on('close', (code) => settle(container, code ?? 1));
       }
+    },
+    // the real one changes owners on the computer: here it is only noted
+    async handFolder({ runId, name, image, folder, uid, gid }) {
+      note('handFolder', { runId, name, image, folder, uid, gid });
     },
     exec({ name, command = [], env = {}, workdir, user }) {
       note('exec', { name, command: [...command], env: { ...env }, workdir, ...(user === undefined ? {} : { user }) });

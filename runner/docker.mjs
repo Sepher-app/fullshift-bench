@@ -18,6 +18,8 @@ export function names(runId) {
   return {
     label: `fullshift.run=${runId}`,
     tool: `${base}-tool`,
+    chownIn: `${base}-chown-in`,
+    chownOut: `${base}-chown-out`,
     gate: `${base}-gate`,
     grader: `${base}-grader`,
     graderGate: `${base}-grader-gate`,
@@ -183,6 +185,27 @@ export async function startContainer(options) {
   await must(args, { env: dockerEnv, vars });
   for (const net of networks.slice(1)) await must(['network', 'connect', net, name], { env: dockerEnv });
   await must(['start', name], { env: dockerEnv });
+}
+
+/**
+ * Gives a folder to an owner (Linux only: Docker on Windows and Mac hides owners), in a short container of its own.
+ * Only the fixed chown runs in it, as root, with two powers, no network, no variables and only this folder.
+ * No code of the tool or the job ever runs in it. chown -hR follows no link.
+ */
+export function handOptions({ runId, name, image, folder, uid, gid }) {
+  return {
+    runId, name, image, networks: ['none'], env: {}, mounts: [{ source: folder, target: '/work' }], workdir: '/',
+    command: ['/usr/bin/chown', '-hR', `${uid}:${gid}`, '/work'], user: 'root', capAdd: ['CHOWN', 'DAC_READ_SEARCH'],
+  };
+}
+
+export async function handFolder(options) {
+  await startContainer({ ...handOptions(options), dockerEnv: options.dockerEnv });
+  checkHandExit(await waitExit(options), options);
+}
+
+export function checkHandExit(code, { uid, gid }) {
+  if (code !== 0) throw new Error(`The folder of the run could not be handed to ${uid}:${gid} (chown ended with code ${code}).`);
 }
 
 function execArgs({ name, command = [], env: vars = {}, workdir, user }) {

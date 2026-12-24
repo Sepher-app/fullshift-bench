@@ -4,6 +4,7 @@ import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path';
 import * as runOnceModule from '../runner/run-once.mjs';
 import { runOnce } from '../runner/run-once.mjs';
+import { checkHandExit } from '../runner/docker.mjs';
 import { createPretendDocker } from './helpers/pretend-docker.mjs';
 import { startFakeModelMaker } from './helpers/fake-model-maker.mjs';
 
@@ -15,6 +16,11 @@ import { startFakeModelMaker } from './helpers/fake-model-maker.mjs';
 // in the order they run. The ids are 'setup' (one per job setup command), 'settings' (the connector's
 // files, only when hasFiles), 'box' (the box program), 'end-programs' and 'open-files' (the steps that
 // take the folder out). Every step names its user, 'fullshift' or 'root'.
+
+test('handing the folder over passes on code 0 and fails by name on any other code', () => {
+  assert.doesNotThrow(() => checkHandExit(0, { uid: 64001, gid: 64001 }));
+  assert.throws(() => checkHandExit(1, { uid: 64001, gid: 64001 }), /could not be handed to 64001:64001 \(chown ended with code 1\)/);
+});
 
 const KEY = 'sk-test-' + 'c'.repeat(24);
 const connector = resolve('test', 'stand-ins', 'box-tool.mjs');
@@ -147,4 +153,53 @@ test('a run really starts the tool container and the job\'s setup as fullshift a
   const box = seen.execs.find((o) => JSON.stringify(o.command).includes('tool-box'));
   assert.match(box.command[0], /^\/usr\/(local\/)?bin\/node$/);
   assert.match(box.env.PATH, /^\/usr\/local\/sbin:/);
+});
+
+
+let ownerCounter = 0;
+async function runOnPlatform(platform, docker) {
+  const dir = resolve('test', '.work', `rootowner-${process.pid}-${ownerCounter++}`);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(join(dir, 'work'), { recursive: true });
+  mkdirSync(join(dir, 'out'), { recursive: true });
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const job = join(dir, 'a-job');
+  cpSync(resolve('test', 'sample-job'), job, { recursive: true });
+  const file = join(job, 'job.json');
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), request: 'finish' }));
+  const m = await startFakeModelMaker({
+    status: 200,
+    json: { type: 'message', model: 'claude-opus-5-6', usage: { input_tokens: 10, output_tokens: 10 } },
+  });
+  cleanups.push(() => m.close());
+  return runOnce({
+    job, connector, key: KEY, model: 'claude-opus-5-6', outDir: join(dir, 'out'), workDir: join(dir, 'work'), docker, images,
+    timeLimitMs: 60000, upstream: m.url, platform, mayRetry: async () => false,
+  });
+}
+const chownStarts = (docker) => docker.calls.filter((c) => c.fn === 'handFolder');
+
+test('a hand-over that ends with code 0 lets a Linux run go on and the folder is handed twice', { timeout: 90000 }, async () => {
+  const docker = createPretendDocker();
+  await runOnPlatform('linux', docker);
+  assert.equal(chownStarts(docker).length, 2);
+});
+
+test('on Windows and Mac a run hands nothing over, neither to the tool nor back', { timeout: 90000 }, async () => {
+  for (const platform of ['win32', 'darwin']) {
+    const docker = createPretendDocker();
+    await runOnPlatform(platform, docker);
+    assert.equal(chownStarts(docker).length, 0, platform);
+  }
+});
+
+test('when handing the folder to the tool fails on Linux, it is still handed back to the person', { timeout: 90000 }, async () => {
+  const docker = createPretendDocker();
+  const real = docker.handFolder;
+  docker.handFolder = async (o) => {
+    if (o.name.endsWith('-chown-in')) { await real(o); throw new Error('The folder of the run could not be handed to ' + o.uid + ':' + o.gid + ' (chown ended with code 1).'); }
+    return real(o);
+  };
+  await assert.rejects(runOnPlatform('linux', docker), /could not be handed to 64001:64001/);
+  assert.equal(chownStarts(docker).length, 2);
 });
