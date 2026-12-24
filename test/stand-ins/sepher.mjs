@@ -1,23 +1,34 @@
-// Plays `sepher` (0.5.3) and its engine for the driver tests. No model, no network, no real key.
+﻿// Plays `sepher` (0.5.3) and its engine for the driver tests. No model, no network, no real key.
+// It gives and takes the shapes of point 7f in goals/GOALS.md and refuses everything else.
 // SEPHER_STATE names a folder where it keeps its state and a log of its calls (calls.jsonl).
 // SEPHER_SCENE picks what happens (default 'finish'):
-//   'finish'        goal -> one question -> the ask to merge -> land -> merged (done.txt in the working folder)
-//   'update-fails'  connections.update answers 500 'no such connection'
-//   'stop'          the goal stops for good; its words hold the feed key, as a real Sepher's might
+//   'finish'          goal -> a `question` need -> a `land` need -> landed (done.txt in the --repo folder)
+//   'update-fails'    connections.update answers ok:false 'no such connection'
+//   'route-stays'     connections.update answers ok:true but the list still shows 'direct'
+//   'two-connections' two connections; both must be updated
+//   'cancelled'       state cancelled; the summary holds the feed key, as a real Sepher's words might
+//   'blocked'         a `blocked` need; after its answer the state stays blocked until `resume`
+//   'repeat'          the same `question` need comes back after every answer
+//   'kinds'           needs of kind audit, push, paused, unproven, an unknown kind, a notice, a need
+//                     of another jobId, and one in `older`
 //
 // The protocol the driver is written against (the same block as in runner/drivers/sepher.mjs):
 //   feed-key        a file in the folder BOARD_USER_DATA names, mode 0600; the folder is 0700 when new
-//   engine file     <BOARD_USER_DATA>/engine/engine.json = { "address": "http://127.0.0.1:PORT", "secret": "..." }
-//   connections     POST <address>/connections.list   body {}                       -> { connections: [{ id, provider, route }] }
-//                   POST <address>/connections.update body { id, route, baseUrl, authToken } -> { ok: true }
-//                   both with the header Authorization: Bearer <secret>
+//   sepher --version                 sepher 0.5.3
 //   sepher report off
-//   sepher engine                    (stays running until it is ended)
-//   sepher goal                      the request on stdin
-//   sepher status --json             { "state": "running" | "merged" | "stopped", "reason": "..." }
-//   sepher needs --json              { "needs": [{ "id", "kind": "question" | "merge", "text" }] }
-//   sepher answer <id>               the answer on stdin
-//   sepher land                      merges the finished work into the branch of the working folder
+//   sepher engine                    stays running; writes <BOARD_USER_DATA>/endpoint/engine-endpoint.json
+//                                    = { url, secret, pid, startedAt, app }
+//   engine call     POST <url>/v1/call/<name>, header Authorization: Bearer <secret>, body { "request": ... }
+//                   the answer is { ok: true, value } or { ok: false, error: { code, message } }, status 200
+//                   connections.list     no request -> [{ id, label, configDir, companyRoute }]
+//                   connections.update   { id, companyRoute: 'gateway' } and nothing else; the engine
+//                                        needs ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN in its own env
+//   sepher goal <words> --title <title> --repo <folder> --json    -> { jobId }
+//   sepher status <jobId> --json     -> { goal: { jobId, state, landed, needs }, summary }
+//   sepher needs --json              -> { needs: [{ id, kind, title, detail, yes, jobId }], older: [] }
+//   sepher needs answer <id> <words>
+//   sepher land <jobId>              writes done.txt in the --repo folder and sets landed
+//   sepher resume <jobId>
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -43,6 +54,10 @@ const feedKey = () => {
     return '';
   }
 };
+const refuse = (text, code = 3) => {
+  console.error(text);
+  process.exit(code);
+};
 
 if (args[0] === '--version') {
   console.log('sepher 0.5.3');
@@ -63,14 +78,6 @@ const seen = {
   baseUrl: process.env.ANTHROPIC_BASE_URL ?? null,
   authToken: process.env.ANTHROPIC_AUTH_TOKEN ?? null,
 };
-
-const readStdin = () => {
-  try {
-    return fs.readFileSync(0, 'utf8');
-  } catch {
-    return '';
-  }
-};
 const say = (object) => {
   console.log(JSON.stringify(object));
   process.exit(0);
@@ -85,8 +92,15 @@ if (args[0] === 'engine') {
     folderMode = fs.statSync(userData).mode & 0o777;
   } catch {}
   const key = feedKey();
+  const engineEnv = {
+    baseUrl: Boolean(process.env.ANTHROPIC_BASE_URL),
+    authToken: Boolean(process.env.ANTHROPIC_AUTH_TOKEN),
+    nodeUseEnvProxy: process.env.NODE_USE_ENV_PROXY === '1',
+    httpsProxy: Boolean(process.env.HTTPS_PROXY),
+  };
   log({
     ...seen,
+    engineEnv,
     feedKey: {
       exists: key !== '',
       sha256: crypto.createHash('sha256').update(key).digest('hex'),
@@ -99,73 +113,159 @@ if (args[0] === 'engine') {
     console.error('Sepher engine: no feed key, so no work starts');
     process.exit(1);
   }
+  const connections = [{ id: 'conn-claude', label: 'Claude', configDir: '/home/fullshift/.claude', companyRoute: 'direct' }];
+  if (scene === 'two-connections') connections.push({ id: 'conn-second', label: 'Second', configDir: '/home/fullshift/.claude-2', companyRoute: 'direct' });
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (d) => (body += d));
     req.on('end', () => {
-      const authorized = req.headers.authorization === `Bearer ${secret}`;
-      let parsed = null;
-      try {
-        parsed = JSON.parse(body || '{}');
-      } catch {}
-      log({ type: 'engine', path: req.url, authorized, body: parsed });
       const reply = (code, o) => {
         res.writeHead(code, { 'content-type': 'application/json' });
         res.end(JSON.stringify(o));
       };
-      if (!authorized) return reply(401, { error: 'bad secret' });
-      if (req.url === '/connections.list') {
-        return reply(200, { connections: [{ id: 'conn-claude', provider: 'claude', route: 'direct' }] });
+      const fail = (code, message) => reply(200, { ok: false, error: { code, message } });
+      const prefix = '/v1/call/';
+      if (req.method !== 'POST' || !req.url.startsWith(prefix)) {
+        log({ type: 'engine', name: null, path: req.url, authorized: false, request: null, engineEnv });
+        return reply(404, { error: 'not found' });
       }
-      if (req.url === '/connections.update') {
-        if (scene === 'update-fails') return reply(500, { error: 'no such connection' });
-        return reply(200, { ok: true });
+      const name = req.url.slice(prefix.length);
+      const authorized = req.headers.authorization === `Bearer ${secret}`;
+      let parsed;
+      let valid = true;
+      try {
+        parsed = JSON.parse(body || '{}');
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).some((k) => k !== 'request')) valid = false;
+      } catch {
+        valid = false;
       }
-      reply(404, { error: 'unknown call' });
+      const request = valid && parsed ? (parsed.request ?? null) : null;
+      log({ type: 'engine', name, authorized, request, engineEnv });
+      if (!authorized) return fail('unauthorized', 'bad secret');
+      if (!valid) return fail('bad_request', 'the body must be { request }');
+      if (name === 'connections.list') {
+        return reply(200, { ok: true, value: connections.map((c) => ({ ...c, companyRoute: c.companyRoute })) });
+      }
+      if (name === 'connections.update') {
+        if (request === null || typeof request !== 'object') return fail('bad_request', 'connections.update needs a request');
+        const keys = Object.keys(request).sort().join(',');
+        if (keys !== 'companyRoute,id') return fail('bad_request', 'connections.update takes { id, companyRoute } and nothing else');
+        if (request.companyRoute !== 'gateway') return fail('bad_request', 'companyRoute must be gateway');
+        if (!process.env.ANTHROPIC_BASE_URL || !process.env.ANTHROPIC_AUTH_TOKEN) {
+          return fail('no_gateway', 'the engine has no ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN in its environment');
+        }
+        if (scene === 'update-fails') return fail('not_found', 'no such connection');
+        const conn = connections.find((c) => c.id === request.id);
+        if (!conn) return fail('not_found', 'no such connection');
+        if (scene !== 'route-stays') conn.companyRoute = 'gateway';
+        return reply(200, { ok: true, value: { id: conn.id } });
+      }
+      return fail('unknown_call', 'no such call: ' + name);
     });
   });
   server.listen(0, '127.0.0.1', () => {
-    const dir = path.join(userData, 'engine');
+    const dir = path.join(userData, 'endpoint');
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'engine.json'), JSON.stringify({ address: `http://127.0.0.1:${server.address().port}`, secret }));
+    fs.writeFileSync(
+      path.join(dir, 'engine-endpoint.json'),
+      JSON.stringify({ url: `http://127.0.0.1:${server.address().port}`, secret, pid: process.pid, startedAt: new Date().toISOString(), app: 'sepher' }),
+    );
     fs.writeFileSync(file('engine.pid'), String(process.pid));
   });
 } else {
-  const input = args[0] === 'goal' || args[0] === 'answer' ? readStdin() : '';
-  log({ ...seen, input });
-  const st = readJson('goal.json', { phase: 'none' });
+  log(seen);
+  const goal = readJson('goal.json', null);
   const save = (o) => fs.writeFileSync(file('goal.json'), JSON.stringify(o));
+  const flag = (name, from) => {
+    const i = args.indexOf(name, from);
+    return i === -1 ? undefined : args[i + 1];
+  };
+  const needsOf = (g) => {
+    const mine = { jobId: g.jobId };
+    const make = (id, kind, title, extra = {}) => ({ id, kind, title, detail: title + ' (detail)', yes: 'yes', jobId: g.jobId, ...extra });
+    if (g.scene === 'kinds') {
+      return {
+        needs: [
+          make('k-audit', 'audit', 'Run the audit?'),
+          make('k-push', 'push', 'Push the branch?'),
+          make('k-paused', 'paused', 'Continue the paused goal?'),
+          make('k-unproven', 'unproven', 'The work is unproven. What now?'),
+          make('k-odd', 'surprise', 'Something unexpected'),
+          make('k-notice', 'notice', 'FYI: a notice'),
+          { ...make('k-other', 'question', 'A question of another job'), jobId: 'other-job' },
+        ],
+        older: [{ ...make('k-older', 'question', 'An older question'), jobId: mine.jobId }],
+      };
+    }
+    if (g.phase === 'question') return { needs: [make('n1', 'question', 'Which file should I change?')], older: [] };
+    if (g.phase === 'blocked') return { needs: [make('b1', 'blocked', 'The goal is blocked. What should change?')], older: [] };
+    if (g.phase === 'land') return { needs: [make('n2', 'land', 'Land the work?')], older: [] };
+    return { needs: [], older: [] };
+  };
+  const stateOf = (g) => {
+    if (g.scene === 'cancelled') return 'cancelled';
+    if (g.landed) return 'done';
+    if (g.phase === 'blocked' || g.phase === 'still-blocked') return 'blocked';
+    if (g.scene === 'kinds') return 'waiting';
+    if (g.phase === 'question' || g.phase === 'land') return 'waiting';
+    return 'running';
+  };
+  const jobArg = (i) => {
+    if (!goal || args[i] !== goal.jobId) refuse('no such goal: ' + (args[i] ?? ''));
+  };
+
   if (args[0] === 'report') {
+    if (args[1] !== 'off' || args.length !== 2) refuse('usage: sepher report off', 2);
     say({ ok: true });
   } else if (args[0] === 'goal') {
-    save({ phase: 'question' });
-    say({ ok: true });
+    const words = args[1];
+    if (words === undefined) refuse('goal needs the words as an argument');
+    const rest = args.slice(2);
+    for (const need of ['--title', '--repo', '--json']) if (!rest.includes(need)) refuse(`goal needs ${need}`);
+    const repo = flag('--repo', 2);
+    const title = flag('--title', 2);
+    if (!repo || !title) refuse('goal needs --title and --repo values');
+    const jobId = 'job-' + crypto.randomBytes(4).toString('hex');
+    const phase = { blocked: 'blocked', repeat: 'question', kinds: 'kinds', cancelled: 'cancelled' }[scene] ?? 'question';
+    save({ jobId, scene, phase, repo: path.resolve(repo), landed: null, answers: 0, words });
+    say({ jobId });
   } else if (args[0] === 'status') {
-    if (scene === 'stop' && st.phase !== 'none') {
-      say({ state: 'stopped', reason: `Stopped for good: the key ${feedKey()} ran out of budget` });
-    }
-    say({ state: st.phase === 'merged' ? 'merged' : 'running', reason: '' });
-  } else if (args[0] === 'needs') {
-    if (st.phase === 'question') say({ needs: [{ id: 'n1', kind: 'question', text: 'Which file should I change?' }] });
-    if (st.phase === 'merge') say({ needs: [{ id: 'n2', kind: 'merge', text: 'Merge the work into the branch?' }] });
-    say({ needs: [] });
-  } else if (args[0] === 'answer') {
-    if (args[1] !== 'n1' || st.phase !== 'question') {
-      console.error('no such question: ' + args[1]);
-      process.exit(3);
-    }
-    save({ phase: 'merge' });
+    if (args.length !== 3 || args[2] !== '--json') refuse('usage: sepher status <jobId> --json', 2);
+    jobArg(1);
+    const needs = needsOf(goal).needs.filter((n) => n.jobId === goal.jobId).map((n) => n.id);
+    const summary = goal.scene === 'cancelled' ? `Cancelled: the key ${feedKey()} ran out of budget` : '';
+    say({ goal: { jobId: goal.jobId, state: stateOf(goal), landed: goal.landed, needs }, summary });
+  } else if (args[0] === 'needs' && args[1] === '--json' && args.length === 2) {
+    if (!goal) say({ needs: [], older: [] });
+    say(needsOf(goal));
+  } else if (args[0] === 'needs' && args[1] === 'answer') {
+    const id = args[2];
+    const words = args.slice(3).join(' ');
+    if (!id || !words) refuse('usage: sepher needs answer <id> <words>', 2);
+    if (!goal || !needsOf(goal).needs.some((n) => n.id === id)) refuse('no such need: ' + id);
+    if (goal.scene === 'finish' && goal.phase === 'question') goal.phase = 'land';
+    else if (goal.scene === 'blocked' && goal.phase === 'blocked') goal.phase = 'still-blocked';
+    else if (goal.scene === 'finish' && goal.phase === 'land') refuse('land needs `sepher land <jobId>`');
+    goal.answers += 1;
+    save(goal);
     say({ ok: true });
   } else if (args[0] === 'land') {
-    if (st.phase !== 'merge') {
-      console.error('nothing to land');
-      process.exit(3);
-    }
-    fs.writeFileSync(path.join(process.cwd(), 'done.txt'), 'done\n');
-    save({ phase: 'merged' });
+    if (args.length !== 2) refuse('usage: sepher land <jobId>', 2);
+    jobArg(1);
+    if (goal.phase !== 'land') refuse('nothing to land');
+    fs.writeFileSync(path.join(goal.repo, 'done.txt'), 'done\n');
+    goal.landed = new Date().toISOString();
+    goal.phase = 'done';
+    save(goal);
+    say({ ok: true });
+  } else if (args[0] === 'resume') {
+    if (args.length !== 2) refuse('usage: sepher resume <jobId>', 2);
+    jobArg(1);
+    if (goal.phase !== 'still-blocked' && goal.phase !== 'blocked') refuse('the goal is not blocked');
+    goal.phase = 'land';
+    save(goal);
     say({ ok: true });
   } else {
-    console.error('unknown call: ' + args.join(' '));
-    process.exit(4);
+    refuse('unknown call: ' + args.join(' '), 4);
   }
 }
