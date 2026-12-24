@@ -347,7 +347,7 @@ export async function runBox({
     // on Linux the folder is the person's: the tool's user gets it before the tool's container starts
     if (onLinux) {
       handedToTool = true;
-      await docker.handFolder({ runId, name: n.chownIn, image: images.tool, folder: folders.work, uid: TOOL_ID, gid: TOOL_ID });
+      await docker.handFolder({ runId, name: n.chownIn, image: images.gate, folder: folders.work, uid: TOOL_ID, gid: TOOL_ID });
       check();
     }
     // the tool's container: only the inner network, only its own folder and the files it needs
@@ -472,7 +472,7 @@ export async function runBox({
     // the folder goes back to the person, so it can be copied, graded and removed
     if (handedToTool) {
       try {
-        await docker.handFolder({ runId, name: n.chownOut, image: images.tool, folder: folders.work, uid: process.getuid?.() ?? 0, gid: process.getgid?.() ?? 0 });
+        await docker.handFolder({ runId, name: n.chownOut, image: images.gate, folder: folders.work, uid: process.getuid?.() ?? 0, gid: process.getgid?.() ?? 0 });
       } catch (e) {
         ownerNote = `The files of the run could not be handed back to the person who started it: ${e.message}`;
       }

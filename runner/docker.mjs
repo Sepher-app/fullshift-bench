@@ -190,12 +190,14 @@ export async function startContainer(options) {
 /**
  * Gives a folder to an owner (Linux only: Docker on Windows and Mac hides owners), in a short container of its own.
  * Only the fixed chown runs in it, as root, with two powers, no network, no variables and only this folder.
- * No code of the tool or the job ever runs in it. chown -hR follows no link.
+ * It runs from the gate's image, which is ours alone: the tool's image holds programs of the tool, and one of them
+ * could stand in chown's place. No code of the tool or the job ever runs in it. chown -hR follows no link.
+ * Never DAC_READ_SEARCH: beside a folder of the computer it can open any other file of that disk.
  */
 export function handOptions({ runId, name, image, folder, uid, gid }) {
   return {
     runId, name, image, networks: ['none'], env: {}, mounts: [{ source: folder, target: '/work' }], workdir: '/',
-    command: ['/usr/bin/chown', '-hR', `${uid}:${gid}`, '/work'], user: 'root', capAdd: ['CHOWN', 'DAC_READ_SEARCH'],
+    command: ['/usr/bin/chown', '-hR', `${uid}:${gid}`, '/work'], user: 'root', capAdd: ['CHOWN', 'DAC_OVERRIDE'],
   };
 }
 
