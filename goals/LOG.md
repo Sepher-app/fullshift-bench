@@ -18,6 +18,7 @@ Cost is an estimate: tokens at list price, paid by a Claude plan. A failed try i
 | 7, third part. T3 Code and Agent Orchestrator | 23 Dec 2026 | 0.5.3 | about 1 h 20 min | $7.44 | 9 | 5 | 900c5f3 |
 | 9, first part. The guide of the home command | 24 Dec 2026 | 0.5.3 | about 1 h | $4.36 | 3 | 0 | f3532f2 |
 | 9, second part. The home command starts everywhere | 24 Dec 2026 | 0.5.3 | about 20 min | $2.45 | 3 | 0 | 9609dda |
+| 7, fourth part. Walls inside the box | 24 Dec 2026 | 0.5.3 | 2 to 3 h, the paused night left out | $8.07 | about 23 | 12 | 7f89b3e |
 
 ## Notes
 
@@ -83,3 +84,16 @@ What was right in the same runs: Ctrl+C ended a run in 0.4 seconds with no conta
 **Goal 9, second part.** The three faults above are fixed. The hand steps were two answers about tests and one extra task. That task came from reading the code: the terminal remembered a typed key, and the up arrow at the next question put it on the screen. Nothing typed is remembered now.
 
 Afterwards the real command ran in a real terminal on GitHub. On Linux and on a Mac it starts, its questions stay on the screen, and the keys that bring old text back show nothing of a typed key. On Linux, Ctrl+C ends it at once at a question, while the box is built and during a run. On a Mac only the questions were tried, because GitHub's Macs have no Docker, and Windows has not been tried in a real terminal yet.
+
+**Goal 7, fourth part.** Every tool may now build walls of its own inside the closed box, the same for all seven, because Sepher and Claude Code can wall in the commands they run. The grader still may not. With the real Docker on GitHub, every try to break out was refused: outside a wall, inside one and as administrator inside one.
+
+This goal needed the most help so far, about 23 hand steps, and its last part was not written by Sepher. The hand-over of the folder in its final form, the program that clears away ended programs and the last corrections of the tests were written by the assistant that watches Sepher, tried on GitHub, and then given to Sepher to bring in.
+
+- Sepher cannot run the real Docker on the computer it works on, so it could not prove the break-out test and stopped at it again and again. The answers it got did not fit its rules: a task that may only write tests was told to change another file too.
+- Sepher stopped the goal once because a branch had appeared in the repository while it worked. That was the assistant's doing, and Sepher was right to stop.
+- Older than this goal: on Linux the job's folder belongs to the person who starts the run. It worked on GitHub only because the user there happened to have the same number as the user in the box. With another number Agent Orchestrator crashed, and files only their owner can read were lost. The folder is now handed to the tool before the run and back afterwards.
+- Older than this goal: programs that ended stayed in the box's list of programs. A long run could have filled its limit of 1,024 and got stuck. They are cleared away now.
+- Sepher's Verifier stopped the landing twice, both times for a real hole that every test and the assistant's own reading had missed. The step that hands over the folder ran as administrator from the tool's own image, with a power that can open other files of the computer; that was in the part the assistant wrote. And the program that starts the tool ran as administrator with the image's own `node`, which a tool could have replaced while it was installed. The step now runs from our own image without that power, and a tool is installed by a user of its own who can change no program of the system. A test compares every system file of each real tool's image with the clean one.
+- Two tests failed on Sepher's own branch, because they knew a step by the user it ran as, and this goal changed that user.
+
+Sepher's proof for its last task was weak, because the work was already there, so it asked for a yes before landing. The assistant gave it.
