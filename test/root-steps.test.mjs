@@ -171,7 +171,7 @@ async function runOnPlatform(platform, docker) {
     timeLimitMs: 60000, upstream: m.url, platform, mayRetry: async () => false,
   });
 }
-const chownStarts = (docker) => docker.calls.filter((c) => c.fn === 'startContainer' && c.command[0] === '/usr/bin/chown');
+const chownStarts = (docker) => docker.calls.filter((c) => c.fn === 'handFolder');
 
 test('a hand-over that ends with code 0 lets a Linux run go on and the folder is handed twice', { timeout: 90000 }, async () => {
   const docker = createPretendDocker();
@@ -189,8 +189,11 @@ test('on Windows and Mac a run hands nothing over, neither to the tool nor back'
 
 test('when handing the folder to the tool fails on Linux, it is still handed back to the person', { timeout: 90000 }, async () => {
   const docker = createPretendDocker();
-  const real = docker.waitExit;
-  docker.waitExit = async (o) => (o.name.endsWith('-chown-in') ? 1 : real(o));
+  const real = docker.handFolder;
+  docker.handFolder = async (o) => {
+    if (o.name.endsWith('-chown-in')) { await real(o); throw new Error('The folder of the run could not be handed to ' + o.uid + ':' + o.gid + ' (chown ended with code 1).'); }
+    return real(o);
+  };
   await assert.rejects(runOnPlatform('linux', docker), /could not be handed to 64001:64001/);
   assert.equal(chownStarts(docker).length, 2);
 });
