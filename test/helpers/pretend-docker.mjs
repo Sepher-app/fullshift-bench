@@ -157,7 +157,7 @@ export function createPretendDocker() {
       });
       names(runId);
       if (!name.includes(runId)) throw new Error('Name must hold the run id');
-      for (const n of nets) if (!networks.has(n)) throw new Error(`No such network: ${n}`);
+      for (const n of nets) if (n !== 'none' && !networks.has(n)) throw new Error(`No such network: ${n}`);
       const container = {
         name, runId, image, networks: [...nets], env: { ...env }, mounts: mounts.map((m) => ({ ...m })), workdir,
         running: true, exited: false, exitCode: null, children: new Set(), lines: [], listeners: new Set(), waiters: [],
@@ -167,7 +167,9 @@ export function createPretendDocker() {
       if (container.gate) {
         await runGate(container);
       } else if (command.length) {
-        const child = launch(container, command, {}, workdir);
+        // the real chown would change owners on this computer: it is only noted, as an empty program
+        const shown = command[0] === '/usr/bin/chown' ? ['node', '-e', ''] : command;
+        const child = launch(container, shown, {}, workdir);
         child.stdout.on('data', (d) => String(d).split(/\r?\n/).filter(Boolean).forEach((l) => say(container, l)));
         child.on('close', (code) => settle(container, code ?? 1));
       }
