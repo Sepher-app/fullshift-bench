@@ -167,6 +167,41 @@ test('archives that reach outside their folder are refused and leave nothing', a
   }
 });
 
+function paxRecord(k, v) {
+  const body = ` ${k}=${v}\n`;
+  let len = body.length + 1;
+  while (String(len).length + body.length !== len) len = String(len).length + body.length;
+  return `${len}${body}`;
+}
+
+test('a long name given in a pax header is used for the file that follows', async () => {
+  const archive = tar([
+    { name: 'PaxHeader', type: 'x', data: paxRecord('path', 'deep/er/real-name') },
+    { name: 'short', data: 'hi' },
+  ]);
+  const { p, folder } = await run(archive);
+  await p;
+  assert.equal(fs.readFileSync(path.join(folder, 'deep', 'er', 'real-name'), 'utf8'), 'hi');
+  assert.ok(!fs.existsSync(path.join(folder, 'short')));
+});
+
+test('a folder entry whose parent has no entry of its own is made, and a repeated one is fine', async () => {
+  const { p, folder } = await run(tar([
+    { name: 'a/b/', type: '5', mode: 0o755 },
+    { name: 'a/b/', type: '5', mode: 0o755 },
+    { name: 'a/b/f', data: 'x' },
+  ]));
+  await p;
+  assert.equal(fs.readFileSync(path.join(folder, 'a', 'b', 'f'), 'utf8'), 'x');
+});
+
+test('an archive cut short in the middle of a file is refused', async () => {
+  const whole = zlib.gunzipSync(tar([{ name: 'big', data: 'x'.repeat(2000) }]));
+  const { p, folder } = await run(zlib.gzipSync(whole.subarray(0, 512 + 100)));
+  await assert.rejects(p, /cut short/);
+  assert.ok(!fs.existsSync(folder) || fs.readdirSync(folder).length === 0);
+});
+
 test('an error from the maker never shows the key', async () => {
   const f = async () => new Response(`denied for ${KEY}`, { status: 403, statusText: `bad ${KEY}` });
   const { p } = await run(null, { fetch: f });
