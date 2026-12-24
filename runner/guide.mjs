@@ -3,7 +3,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { productKeyProblem } from './product.mjs';
+import { productKeyProblem, productOf } from './product.mjs';
 import { readJob } from './job.mjs';
 import { MONEY_STOP_USD, reviewerMaxUsd } from './round.mjs';
 import { homeRound, serveResults } from './results-page.mjs';
