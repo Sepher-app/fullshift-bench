@@ -187,6 +187,24 @@ export async function startContainer(options) {
   await must(['start', name], { env: dockerEnv });
 }
 
+/**
+ * Gives a folder to an owner (Linux only: Docker on Windows and Mac hides owners), in a short container of its own.
+ * Only the fixed chown runs in it, as root, with two powers, no network, no variables and only this folder.
+ * No code of the tool or the job ever runs in it. chown -hR follows no link.
+ */
+export function handOptions({ runId, name, image, folder, uid, gid }) {
+  return {
+    runId, name, image, networks: ['none'], env: {}, mounts: [{ source: folder, target: '/work' }], workdir: '/',
+    command: ['/usr/bin/chown', '-hR', `${uid}:${gid}`, '/work'], user: 'root', capAdd: ['CHOWN', 'DAC_READ_SEARCH'],
+  };
+}
+
+export async function handFolder(options) {
+  await startContainer({ ...handOptions(options), dockerEnv: options.dockerEnv });
+  const code = await waitExit(options);
+  if (code !== 0) throw new Error(`The folder of the run could not be handed to ${options.uid}:${options.gid} (chown ended with code ${code}).`);
+}
+
 function execArgs({ name, command = [], env: vars = {}, workdir, user }) {
   const args = ['exec'];
   if (user) args.push('--user', user);

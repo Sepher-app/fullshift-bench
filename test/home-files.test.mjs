@@ -54,7 +54,9 @@ async function run(request, connector = filesConnector) {
     return exec(o);
   };
   docker.execToEnd = (o) => {
-    order.push(o.user === 'fullshift' ? 'as fullshift' : 'setup');
+    // the job's setup runs as fullshift too, so each step is known by its command and not by its user
+    const words = o.command.join(' ');
+    order.push(words.includes('home-files') ? 'settings' : /process\.kill\(-1|^chmod /.test(words) ? 'after' : 'setup');
     return execToEnd(o);
   };
   const result = await runOnce({
@@ -67,9 +69,10 @@ async function run(request, connector = filesConnector) {
 test('the settings files are written as fullshift after setup and before the clock starts, without the real key', { timeout: 90000 }, async () => {
   const { result, docker, order } = await run('finish');
   assert.equal(result.ended, 'finished');
-  assert.ok(order.indexOf('setup') < order.indexOf('as fullshift'), 'after setup');
-  assert.ok(order.indexOf('as fullshift') < order.indexOf('box'), 'before the box program starts');
-  const call = docker.calls.find((c) => c.fn === 'exec' && c.user === 'fullshift');
+  assert.ok(order.includes('setup') && order.includes('settings') && order.includes('box'), order.join(', '));
+  assert.ok(order.lastIndexOf('setup') < order.indexOf('settings'), 'after setup');
+  assert.ok(order.indexOf('settings') < order.indexOf('box'), 'before the box program starts');
+  const call = docker.calls.find((c) => c.fn === 'exec' && c.user === 'fullshift' && c.command.some((p) => String(p).includes('home-files')));
   assert.ok(call, 'a command of fullshift was run');
   assert.ok(call.command.some((c) => String(c).includes('home-files')), 'it runs home-files.mjs');
   assert.ok(!JSON.stringify(call).includes(KEY), 'the real key is in the command or its environment');
@@ -102,7 +105,9 @@ test('a tool that is not in its image is not scored, not graded and not run agai
 
 test('a connector without files gets no command as fullshift before the box program', { timeout: 90000 }, async () => {
   const { order } = await run('finish', boxConnector);
-  assert.ok(order.indexOf('as fullshift') === -1 || order.indexOf('as fullshift') > order.indexOf('box'));
+  assert.ok(order.includes('box'));
+  assert.ok(order.slice(0, order.indexOf('box')).every((step) => step === 'setup'), order.join(', '));
+  assert.ok(!order.includes('settings'), 'settings files were written');
 });
 
 test('a settings path that leaves the home folder is refused with the path named', async () => {

@@ -191,10 +191,11 @@ if (!available) {
   }
 
   test('/proc/keys names no keyring but those of the user fullshift', { timeout: 900000 }, async () => {
-    const { keys, uid } = await probe();
+    const { keys, uid, containerId } = await probe();
+    assert.match(String(containerId), /^[0-9a-f]{64}$/, 'the id of the container was not found');
     assert.notEqual(uid, 0, 'the tool runs as root');
     // the container's own session keyring (owner 0, _ses. and the 64 hex letters of its id) is the one exception
-    const session = keys.entries.filter((k) => Number(k.uid) === 0 && /^_ses\.[0-9a-f]{64}$/.test(k.description));
+    const session = keys.entries.filter((k) => Number(k.uid) === 0 && k.description === `_ses.${containerId}: empty`);
     assert.ok(session.length <= 1, 'more than one session keyring of root is listed');
     for (const key of keys.entries) {
       if (session.includes(key)) continue;
@@ -209,6 +210,11 @@ if (!available) {
       assert.notEqual(clean[mode].code, null, `the look ran out of time (${mode}): ${clean[mode].error}`);
       assert.equal(clean[mode].code, 0, `the tool saw ${clean[mode].output} (${mode})`);
     }
+  });
+
+  test('programs that ended leave the list of programs, so a long run never fills its limit', { timeout: 900000 }, async () => {
+    const { deadLeft } = await probe();
+    assert.ok(deadLeft < 10, `${deadLeft} programs that ended still hold a place`);
   });
 
   test('no folder of the box program fixed PATH can be written by fullshift', { timeout: 900000 }, async () => {
