@@ -1,5 +1,5 @@
 // Fetches the downloads of a connector into the tool image, checking each sha256.
-// Run by docker/tool.Dockerfile as root, with DOWNLOADS (JSON) in its environment.
+// Run by docker/tool.Dockerfile as the user fullshift-build, who may write only under /opt, with DOWNLOADS (JSON) in its environment.
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

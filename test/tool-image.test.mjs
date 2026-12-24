@@ -43,3 +43,17 @@ test('neither the tool Dockerfile nor the README starts with a byte order mark',
   assert.ok(!read('docker', 'tool.Dockerfile').startsWith(BOM), 'tool.Dockerfile has no BOM');
   assert.ok(!read('README.md').startsWith(BOM), 'README.md has no BOM');
 });
+
+test('the tool is installed by a user of its own under /opt, never as root, and its folder is last in PATH', () => {
+  const lines = read('docker', 'tool.Dockerfile').split(/\r?\n/);
+  const users = lines.map((l, i) => [/^USER\s+(\S+)/.exec(l)?.[1], i]).filter(([u]) => u);
+  const userAt = (i) => users.filter(([, at]) => at < i).at(-1)?.[0] ?? 'root';
+  for (const word of ['npm install', 'node /fullshift-build/fetch.mjs']) {
+    const at = lines.findIndex((l) => l.startsWith('RUN') && l.includes(word));
+    assert.notEqual(at, -1, word);
+    assert.equal(userAt(at), 'fullshift-build', word);
+  }
+  assert.ok(lines.some((l) => l.includes('npm install -g --prefix /opt/fullshift-tools ')));
+  assert.deepEqual(users.map(([u]) => u), ['fullshift-build', 'fullshift'], 'no step after the tool is installed runs as root');
+  assert.match(lines.find((l) => l.startsWith('ENV PATH=')), /:\/opt\/fullshift-tools\/bin$/);
+});
