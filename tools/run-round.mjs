@@ -4,7 +4,8 @@
 // anything else is a stand-in round and no key is given to anything.
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { productOf } from '../runner/product.mjs';
 import { imagesForRun } from '../runner/images.mjs';
 import { planRound, readRound } from '../runner/round.mjs';
 import { KEY_ENV, secretFrom } from '../runner/seal.mjs';
@@ -70,6 +71,18 @@ const planTools = Object.entries(round.pay ?? {}).filter(([, v]) => v === 'plan'
 if (process.env.FULLSHIFT_REALLY === 'run' && planTools.length && !process.env.CLAUDE_CODE_OAUTH_TOKEN) {
   stop(`A real round that pays ${planTools.join(', ')} with a Claude plan needs the secret CLAUDE_CODE_OAUTH_TOKEN (made with "claude setup-token"), and it is missing. Nothing was started.`, 2);
 }
+// the key of each tool that has a product: read from the environment, then taken out of it
+const productKeys = {};
+if (process.env.FULLSHIFT_REALLY === 'run') {
+  for (const name of round.tools) {
+    const product = productOf(await import(pathToFileURL(join(root, 'runner', 'connectors', `${name}.mjs`)).href).catch(() => null));
+    if (product && process.env[product.key]) productKeys[product.key] = process.env[product.key];
+  }
+}
+for (const name of round.tools) {
+  const product = productOf(await import(pathToFileURL(join(root, 'runner', 'connectors', `${name}.mjs`)).href).catch(() => null));
+  if (product) delete process.env[product.key];
+}
 // no run or tool of this process is ever given the secret of the files
 delete process.env[KEY_ENV];
 
@@ -84,7 +97,7 @@ if (!really) delete process.env.ANTHROPIC_API_KEY;
 const docker = await import('../runner/docker.mjs');
 if (!(await docker.isAvailable())) stop('Docker is not available. Start Docker and try again.', 1);
 
-const scrub = (text) => [key, planToken].reduce((s, secret) => (secret ? s.split(secret).join('[key]') : s), String(text));
+const scrub = (text) => [key, planToken, ...Object.values(productKeys)].reduce((s, secret) => (secret ? s.split(secret).join('[key]') : s), String(text));
 // each connector has the image that holds its own tool, built once; the grader has the base image
 const imageCache = new Map();
 const imagesFor = (connectorFile) => {
@@ -120,6 +133,7 @@ try {
     slots,
     key,
     planToken,
+    productKeys,
     outDir,
     workDir: tmpdir(),
     docker,

@@ -2,7 +2,8 @@
 // to it as functions, so it can be tested with no terminal, no Docker and no child program.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { productKeyProblem, productOf } from './product.mjs';
 import { readJob } from './job.mjs';
 import { MONEY_STOP_USD, reviewerMaxUsd } from './round.mjs';
 import { homeRound, serveResults } from './results-page.mjs';
@@ -21,6 +22,7 @@ const TOOL_NAMES = {
   cline: 'Cline',
   't3-code': 'T3 Code',
   'agent-orchestrator': 'Agent Orchestrator',
+  sepher: 'Sepher',
 };
 
 const NODE_PAGE = 'https://nodejs.org/en/download';
@@ -77,7 +79,13 @@ async function listTools(root) {
   for (const file of files) {
     const id = basename(file, '.mjs');
     const path = join(folder, file);
-    tools.push({ id, name: TOOL_NAMES[id] ?? file, path, plan: (await paysOf(path)) === 'plan' });
+    let product = null;
+    try {
+      product = productOf(await import(pathToFileURL(path).href));
+    } catch {
+      // a connector that cannot be read has no product here; the run says what is wrong
+    }
+    tools.push({ id, name: TOOL_NAMES[id] ?? file, path, product, plan: (await paysOf(path)) === 'plan' });
   }
   // The default tool first, so a bare Enter takes it.
   tools.sort((a, b) => (a.id === DEFAULT_TOOL ? -1 : b.id === DEFAULT_TOOL ? 1 : 0));
@@ -241,6 +249,17 @@ async function guideBody(options, ctx, hide) {
     return found ?? no('That is not one of the tools. Type its number or name from the list.');
   });
 
+  // a tool with a product needs its key from the environment: said in one line, before anything is built
+  const productKey = tool.product ? env[tool.product.key] : undefined;
+  if (tool.product) {
+    const problem = productKeyProblem(tool.product, productKey);
+    if (problem) {
+      say(hide(problem));
+      return 1;
+    }
+    ctx.secrets.push(productKey);
+  }
+
   // (b): job
   const jobs = listJobs(root);
   if (jobs.length) {
@@ -370,6 +389,7 @@ async function guideBody(options, ctx, hide) {
       moneyStopUsd,
       pay,
       key,
+      ...(productKey ? { productKey } : {}),
       ...(pay === 'plan' ? { planToken } : {}),
       outDir,
       signal: controller.signal,
