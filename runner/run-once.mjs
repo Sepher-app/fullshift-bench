@@ -14,6 +14,8 @@ import { gradeInContainer, limitsOf, proxyEnv } from './grader-container.mjs';
 import { KINDS } from './meter-usage.mjs';
 import { startProgram, endTree } from './process.mjs';
 import { driverMounts } from './driver-mounts.mjs';
+import { checkHosts } from './images.mjs';
+import { fetchProduct, productKeyProblem, productOf } from './product.mjs';
 
 const runnerFolder = dirname(fileURLToPath(import.meta.url));
 const HOUR_MS = 3600000;
@@ -235,10 +237,20 @@ export async function runBox({
   memory,
   setupLimitMs = SETUP_LIMIT_MS,
   platform = process.platform,
+  productKey,
+  productFetch = globalThis.fetch,
+  arch,
 }) {
   await refuseBadPay({ pay, planToken, connector });
   const connectorModule = await import(pathToFileURL(resolve(connector)).href).catch(() => ({}));
   await refuseWallFields(connector, connectorModule);
+  const product = productOf(connectorModule);
+  const toolHosts = checkHosts((connectorModule.default ?? connectorModule)?.hosts);
+  if (product) {
+    const problem = productKeyProblem(product, productKey);
+    if (problem) throw new Error(problem);
+  }
+  const hide = (text) => scrubText(text, [key, planToken, product ? productKey : undefined]);
   const driverFiles = driverMounts(resolve(connector), connectorModule.default ?? connectorModule);
   const onPlan = pay === 'plan';
   const job = readJob(jobFolder);
@@ -250,6 +262,7 @@ export async function runBox({
   const n = names(runId);
   const runFolder = resolve(workDir, `fullshift-${runId}`);
   const folders = { work: join(runFolder, 'work'), record: join(runFolder, 'record') };
+  const productFolder = join(runFolder, 'product');
 
   let aborted = false;
   let moneyStopped = false;
@@ -288,6 +301,20 @@ export async function runBox({
     cpSync(job.start, folders.work, { recursive: true, verbatimSymlinks: true });
     await makeRepository(folders.work);
     for (const dir of Object.values(folders)) openUp(dir);
+    // the product, fetched on this computer inside the run's folder, so it goes with the rest
+    if (product) {
+      let architecture = arch;
+      if (!architecture) {
+        try {
+          architecture = await docker.architecture?.();
+        } catch {
+          // process.arch will do
+        }
+      }
+      await fetchProduct({ product, key: productKey, arch: architecture ?? process.arch, folder: productFolder, fetch: productFetch, signal });
+      openUp(productFolder);
+      check();
+    }
     machine = await machineOf(docker, cpus, memory);
 
     // no address for the computer itself on the inner network
@@ -311,7 +338,7 @@ export async function runBox({
         FULLSHIFT_KEY: onPlan ? planToken : key,
         FULLSHIFT_PAY: onPlan ? 'plan' : 'key',
         FULLSHIFT_MONEY_STOP_USD: String(moneyStop),
-        FULLSHIFT_HOSTS: job.hosts.join(','),
+        FULLSHIFT_HOSTS: [...job.hosts, ...toolHosts].join(','),
         FULLSHIFT_RECORD: '/fullshift/record/gate.json',
       },
       mounts: [{ source: folders.record, target: '/fullshift/record' }],
@@ -372,6 +399,7 @@ export async function runBox({
         ...runnerMounts,
         { source: resolve(connector), target: '/fullshift/connector.mjs', readOnly: true },
         ...driverFiles,
+        ...(product ? [{ source: productFolder, target: product.into, readOnly: true }] : []),
       ],
       workdir: plan.container.workdir,
       command: plan.container.command,
@@ -419,7 +447,9 @@ export async function runBox({
     // the clock: the host measures the minutes from the start to the end of the box program
     const boxStart = Date.now();
     const boxStep = plan.steps.find((s) => s.id === 'box');
-    const box = docker.exec({ name: n.tool, command: boxStep.command, env: boxStep.env, workdir: boxStep.workdir, user: boxStep.user });
+    // the product's key goes into this one step's env and nowhere else
+    const boxEnv = product ? { ...boxStep.env, [product.key]: productKey } : boxStep.env;
+    const box = docker.exec({ name: n.tool, command: boxStep.command, env: boxEnv, workdir: boxStep.workdir, user: boxStep.user });
     const closed = new Promise((r) => {
       box.on('error', r);
       box.on('close', r);
@@ -493,8 +523,14 @@ export async function runBox({
     await quietly(() => docker.removeRun({ runId }));
     await quietly(() => rmSync(runFolder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   }
-  if (failure) throw failure;
-  return { runId, tool: toolRecord, gate: gateRecord, ended, toolFolder, minutes, machine, ownerNote };
+  if (failure) {
+    if (failure instanceof Error) {
+      const words = hide(failure.message);
+      if (words !== failure.message) failure.message = words;
+    }
+    throw failure;
+  }
+  return { runId, tool: toolRecord, gate: gateRecord, ended, toolFolder, minutes, machine, ownerNote, toolHosts, product: product ? { version: product.version } : null };
 }
 
 // A tool may leave a file only its owner can read, as many editors do. After the tool has ended in time,
@@ -524,6 +560,13 @@ function recordFrom(output) {
 }
 
 class RunAborted extends Error {}
+
+// The text with each given secret replaced.
+function scrubText(text, secrets) {
+  let out = String(text);
+  for (const secret of secrets) if (secret) out = out.split(secret).join('[key]');
+  return out;
+}
 
 const WHY_NOT_FINISHED = {
   'time limit': 'The tool met the time stop before it was done.',
@@ -564,12 +607,8 @@ async function gradedRun(options, secondTry) {
   const box = await runBox(options);
   const spec = readJob(jobFolder);
   const { pay = 'key', planToken } = options;
-  const scrub = (text) => {
-    let out = String(text);
-    if (key) out = out.split(key).join('[key]');
-    if (planToken) out = out.split(planToken).join('[key]');
-    return out;
-  };
+  // a key given to a connector without a product is never used, so it is not looked for either
+  const scrub = (text) => scrubText(text, [key, planToken, box.product ? options.productKey : undefined]);
   const nameOfPoint = (point) => NAMES[point];
 
   let points;
@@ -632,6 +671,8 @@ async function gradedRun(options, secondTry) {
     scored: missing || planLimit ? false : secondTry || !broken,
     needsPerson,
     paidBy: pay === 'plan' ? 'plan' : 'key',
+    ...(box.toolHosts.length > 0 ? { toolHosts: box.toolHosts } : {}),
+    ...(box.product ? { product: box.product } : {}),
     ...(missing ? { brokenBy: 'missing tool' } : planLimit ? { brokenBy: 'plan limit', planOpensAt: planLimit.opensAt ?? null } : broken && !secondTry ? { brokenBy: 'model maker' } : {}),
     ...(options.label ?? {}),
   };

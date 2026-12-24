@@ -284,6 +284,15 @@ export async function machine({ dockerEnv } = {}) {
   return { cpus: info.NCPU, memoryBytes: info.MemTotal };
 }
 
+/** The kind of processor Docker runs on: 'x64' or 'arm64' (null for anything else). */
+export async function architecture({ dockerEnv } = {}) {
+  const r = await must(['info', '--format', '{{json .}}'], { env: dockerEnv });
+  const name = String(JSON.parse(r.stdout.trim()).Architecture ?? '').toLowerCase();
+  if (name === 'x86_64' || name === 'amd64') return 'x64';
+  if (name === 'aarch64' || name === 'arm64') return 'arm64';
+  return null;
+}
+
 function lines(text) {
   return text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 }
