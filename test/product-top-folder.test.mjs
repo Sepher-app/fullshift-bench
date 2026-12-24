@@ -66,7 +66,7 @@ async function run(archive) {
   return { p, folder };
 }
 
-test('product-top-folder: the one top folder is taken off, so the program lands at bin/sepher', async () => {
+test('product-top-folder.test.mjs: the one top folder is taken off, so the program lands at bin/sepher', async () => {
   const { p, folder } = await run(tar([
     { name: 'sepher/', type: '5', mode: 0o755 },
     { name: 'sepher/bin/', type: '5', mode: 0o755 },
@@ -79,7 +79,7 @@ test('product-top-folder: the one top folder is taken off, so the program lands 
   assert.ok(!fs.existsSync(path.join(folder, 'sepher')));
 });
 
-test('product-top-folder: archives without exactly the one top folder are refused and leave nothing', async () => {
+test('product-top-folder.test.mjs: archives without exactly the one top folder are refused and leave nothing', async () => {
   const shapes = {
     'no top folder': [{ name: 'bin/sepher', data: 'x' }],
     'another name': [{ name: 'other/bin/sepher', data: 'x' }],
@@ -93,7 +93,7 @@ test('product-top-folder: archives without exactly the one top folder are refuse
   }
 });
 
-test('product-top-folder: a fetch that hangs ends by limitMs with one plain line and no key', async () => {
+test('product-top-folder.test.mjs: a fetch that hangs ends by limitMs with one plain line and no key', async () => {
   const { fetchProduct } = await productMod();
   const folder = freshFolder();
   const hang = (url, opts = {}) => new Promise((resolve, reject) => {
