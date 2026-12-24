@@ -64,7 +64,7 @@ test('the guide refuses Sepher without a good key in one line, before anything i
   for (const env of [{ ANTHROPIC_API_KEY: API_KEY }, { ANTHROPIC_API_KEY: API_KEY, SEPHER_KEY: BAD_KEY }]) {
     const t = guideSetup(env);
     const code = await guide(t.options);
-    assert.notEqual(code, 0);
+    assert.equal(code, 1);
     assert.equal(t.calls.length, 0, 'a run was started');
     const lines = t.said.filter((l) => /SEPHER_KEY/.test(l));
     assert.equal(lines.length, 1, t.said.join('|'));
