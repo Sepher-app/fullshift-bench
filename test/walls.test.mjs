@@ -100,3 +100,24 @@ test('a job.json with a wall field cannot change what the grader container gets'
   const args = createArgs({ runId: RUN, name: n.grader, image: 'x', ...spec, folder: undefined });
   assert.deepEqual(pairs(args), ['no-new-privileges']);
 });
+
+test('for every container name the docker create arguments keep the dropped powers, the limits, the mounts and the user as asked', () => {
+  for (const [what, name] of containers) {
+    const args = createArgs({
+      runId: RUN, name, image: 'img', user: 'fullshift', capAdd: ['KILL', 'SETGID'], pidsLimit: 77,
+      memory: 1000, cpus: 2, workdir: '/work', command: ['node', '-v'], networks: ['net-a'],
+      mounts: [{ source: '/a', target: '/b', readOnly: true }, { source: '/c', target: '/d' }],
+    });
+    const after = (flag) => args.flatMap((a, i) => (args[i - 1] === flag ? [a] : []));
+    assert.deepEqual(after('--cap-drop'), ['ALL'], what);
+    assert.deepEqual(after('--cap-add'), ['KILL', 'SETGID'], what);
+    assert.deepEqual(after('--pids-limit'), ['77'], what);
+    assert.deepEqual(after('--user'), ['fullshift'], what);
+    assert.deepEqual(after('--memory'), ['1000'], what);
+    assert.deepEqual(after('--cpus'), ['2'], what);
+    assert.deepEqual(after('--network'), ['net-a'], what);
+    assert.deepEqual(after('--workdir'), ['/work'], what);
+    assert.deepEqual(after('--mount'), ['type=bind,source=/a,target=/b,readonly', 'type=bind,source=/c,target=/d'], what);
+    assert.deepEqual(args.slice(-3), ['img', 'node', '-v'], what);
+  }
+});

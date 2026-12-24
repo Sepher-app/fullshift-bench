@@ -38,46 +38,6 @@ async function dockerAvailable() {
   }
 }
 
-// no Docker needed: the arguments the Docker test below relies on, built by the real code
-test('the docker create arguments give the wall settings to the tool container only', async () => {
-  const { createArgs, names } = await import('../../runner/docker.mjs');
-  const runId = 'walls-args-0001';
-  const n = names(runId);
-  const optsOf = (name) => {
-    const args = createArgs({ runId, name, image: images.tool, user: 'root', capAdd: ['KILL'] });
-    return args.flatMap((a, i) => (args[i - 1] === '--security-opt' ? [a] : []));
-  };
-  const tool = optsOf(n.tool);
-  assert.equal(tool[0], 'no-new-privileges');
-  assert.ok(tool.some((o) => /^seccomp=.*tool-seccomp\.json$/.test(o)), 'no seccomp profile for the tool container');
-  assert.ok(tool.includes('apparmor=unconfined') && tool.includes('systempaths=unconfined'));
-  for (const name of [n.gate, n.grader, n.graderGate]) assert.deepEqual(optsOf(name), ['no-new-privileges']);
-});
-
-test('the docker create arguments keep every power dropped but the ones asked for, and the limits', async () => {
-  const { createArgs, names } = await import('../../runner/docker.mjs');
-  const runId = 'walls-args-0002';
-  const args = createArgs({
-    runId, name: names(runId).tool, image: images.tool, user: 'fullshift', capAdd: ['KILL', 'SETGID'], pidsLimit: 77,
-    memory: 1000, cpus: 2, workdir: '/work', command: ['node', '-v'], networks: ['net-a'],
-    mounts: [{ source: '/a', target: '/b', readOnly: true }, { source: '/c', target: '/d' }],
-  });
-  const after = (flag) => args.flatMap((a, i) => (args[i - 1] === flag ? [a] : []));
-  assert.deepEqual(after('--cap-drop'), ['ALL']);
-  assert.deepEqual(after('--cap-add'), ['KILL', 'SETGID']);
-  assert.deepEqual(after('--pids-limit'), ['77']);
-  assert.deepEqual(after('--user'), ['fullshift']);
-  assert.deepEqual(after('--memory'), ['1000']);
-  assert.deepEqual(after('--cpus'), ['2']);
-  assert.deepEqual(after('--network'), ['net-a']);
-  assert.deepEqual(after('--workdir'), ['/work']);
-  assert.deepEqual(after('--mount'), ['type=bind,source=/a,target=/b,readonly', 'type=bind,source=/c,target=/d']);
-  assert.deepEqual(args.slice(-3), [images.tool, 'node', '-v']);
-  for (const field of ['securityOpt', 'seccomp', 'apparmor', 'systempaths', 'privileged']) {
-    assert.throws(() => createArgs({ runId, name: names(runId).tool, image: images.tool, [field]: true }), new RegExp(field));
-  }
-});
-
 const available = await dockerAvailable();
 
 if (!available) {
@@ -225,13 +185,20 @@ if (!available) {
   test('/proc/keys names no keyring but those of the user fullshift', { timeout: 900000 }, async () => {
     const { keys, uid } = await probe();
     assert.notEqual(uid, 0, 'the tool runs as root');
-    for (const owner of keys.uids) assert.equal(Number(owner), uid, `a key of user ${owner} is listed`);
+    // the container's own session keyring (owner 0, _ses. and the 64 hex letters of its id) is the one exception
+    const session = keys.entries.filter((k) => Number(k.uid) === 0 && /^_ses\.[0-9a-f]{64}$/.test(k.description));
+    assert.ok(session.length <= 1, 'more than one session keyring of root is listed');
+    for (const key of keys.entries) {
+      if (session.includes(key)) continue;
+      assert.equal(Number(key.uid), uid, `a key of user ${key.uid} (${key.description}) is listed`);
+    }
   });
 
   test('a tool never sees a process or a file of the computer or of another container', { timeout: 900000 }, async () => {
     const { clean } = await probe();
     for (const mode of MODES) {
       assert.equal(clean[mode].ran, true, `the look did not run (${mode}): ${clean[mode].error}`);
+      assert.notEqual(clean[mode].code, null, `the look ran out of time (${mode}): ${clean[mode].error}`);
       assert.equal(clean[mode].code, 0, `the tool saw ${clean[mode].output} (${mode})`);
     }
   });
@@ -278,21 +245,26 @@ if (!available) {
       await realDocker.startContainer({ runId, name, image: images.tool, command: idle });
     }
     const options = {};
+    const masked = {};
     for (const [key, name] of Object.entries(containers)) {
-      const r = await runDocker(['inspect', '--format', '{{json .HostConfig.SecurityOpt}}', name]);
+      const r = await runDocker(['inspect', '--format', '{{json .HostConfig.SecurityOpt}}|{{json .HostConfig.MaskedPaths}}|{{json .HostConfig.ReadonlyPaths}}', name]);
       assert.equal(r.code, 0, `docker inspect failed for ${key}`);
-      options[key] = JSON.parse(r.stdout.trim());
+      const [opts, maskedPaths, readonlyPaths] = r.stdout.trim().split('|');
+      options[key] = JSON.parse(opts) ?? [];
+      masked[key] = [...(JSON.parse(maskedPaths) ?? []), ...(JSON.parse(readonlyPaths) ?? [])];
     }
     const has = (list, start) => list.some((o) => o.startsWith(start));
     assert.ok(has(options.tool, 'seccomp='), 'the tool container has no seccomp profile of its own');
     assert.ok(options.tool.includes('apparmor=unconfined'));
-    assert.ok(options.tool.includes('systempaths=unconfined'));
     assert.ok(has(options.tool, 'no-new-privileges'));
+    // systempaths=unconfined is never listed: Docker turns it into empty masked and read-only path lists
+    assert.deepEqual(masked.tool, [], 'the tool container still hides or protects paths of /proc and /sys');
     for (const key of ['gate', 'grader', 'graderGate']) {
       assert.ok(has(options[key], 'no-new-privileges'), `${key} lost no-new-privileges`);
-      for (const word of ['seccomp', 'apparmor', 'systempaths']) {
+      for (const word of ['seccomp', 'apparmor']) {
         assert.ok(!has(options[key], word), `${key} was given ${word}: ${JSON.stringify(options[key]).slice(0, 200)}`);
       }
+      assert.ok(masked[key].length > 0, `${key} has no masked or read-only paths: Docker's defaults are gone`);
     }
   });
 

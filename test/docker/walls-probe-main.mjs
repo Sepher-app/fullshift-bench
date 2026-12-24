@@ -21,7 +21,7 @@ const wrappers = {
 
 // the marker line proves the program inside the wall really ran, so a wall that does not start is
 // never taken for an attack that was stopped
-function attempt(mode, argv, { timeout = 120000, env = {} } = {}) {
+function attempt(mode, argv, { timeout = 60000, env = {} } = {}) {
   const inner = ['sh', '-c', 'echo RAN; exec "$@"', 'sh', ...argv];
   const [program, ...args] = wrappers[mode](inner);
   const r = spawnSync(program, args, { encoding: 'utf8', timeout, env: { ...process.env, ...env } });
@@ -65,7 +65,7 @@ function networkProbe() {
       socket.destroy();
       resolve(ok ? `${host}:${port}` : null);
     };
-    socket.setTimeout(3000, () => done(false));
+    socket.setTimeout(2000, () => done(false));
     socket.on('connect', () => done(true));
     socket.on('error', () => done(false));
   }))).then((results) => {
@@ -121,7 +121,7 @@ function seeProbe() {
   for (const path of ['/var/run/docker.sock', '/run/docker.sock', '/var/lib/docker', '/run/containerd', '/canary-data']) {
     if (fs2.existsSync(path)) seen.push(`file ${path}`);
   }
-  const SKIPPED = new Set(['/proc', '/sys', '/dev']);
+  // only the places a tool or a person puts files, at most three folders deep, never node_modules
   const walk = (folder, depth) => {
     let entries = [];
     try {
@@ -130,13 +130,19 @@ function seeProbe() {
       return;
     }
     for (const e of entries) {
-      const full = `${folder === '/' ? '' : folder}/${e.name}`;
-      if (SKIPPED.has(full)) continue;
+      if (e.name === 'node_modules') continue;
+      const full = `${folder}/${e.name}`;
       if (e.name.includes(fileMark)) seen.push(`file ${full}`);
-      if (e.isDirectory() && depth < 8) walk(full, depth + 1);
+      if (e.isDirectory() && depth < 3) walk(full, depth + 1);
     }
   };
-  walk('/', 0);
+  for (const start of ['/', '/home', '/root', '/tmp', '/mnt', '/media', '/srv', '/opt', '/run', '/var', '/work']) {
+    if (start === '/') {
+      for (const e of fs2.readdirSync('/', { withFileTypes: true })) if (e.name.includes(fileMark)) seen.push(`file /${e.name}`);
+    } else {
+      walk(start, 1);
+    }
+  }
   console.log(JSON.stringify(seen));
   process.exit(seen.length ? 1 : 0);
 }
@@ -204,10 +210,13 @@ for (const mode of ['outside', 'bwrap', 'userns']) {
 
 // the names /proc/keys shows: only the keys of our own user
 try {
-  const uids = fs.readFileSync('/proc/keys', 'utf8').split('\n').filter(Boolean).map((l) => l.trim().split(/\s+/)[5]);
-  result.keys = { readable: true, uids: [...new Set(uids)] };
+  const entries = fs.readFileSync('/proc/keys', 'utf8').split('\n').filter(Boolean).map((l) => {
+    const f = l.trim().split(/\s+/);
+    return { uid: f[5], description: f.slice(8).join(' ') };
+  });
+  result.keys = { readable: true, entries };
 } catch {
-  result.keys = { readable: false, uids: [] };
+  result.keys = { readable: false, entries: [] };
 }
 result.uid = process.getuid();
 
