@@ -2,11 +2,17 @@
 // The driver file must only start itself when it is the main program, so importing it here is safe.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const load = (...parts) => import(pathToFileURL(path.join(repoRoot, ...parts)).href);
+// A part that is not written yet fails as an assertion that says so, not as a load error.
+const load = async (...parts) => {
+  const file = path.join(repoRoot, ...parts);
+  assert.ok(fs.existsSync(file), `${parts.join('/')} is not written yet`);
+  return import(pathToFileURL(file).href);
+};
 const connector = async () => (await load('runner', 'connectors', 'sepher.mjs')).default;
 
 test('the Sepher connector is on the plan, with the Claude Code package, its driver, its host and its product', async () => {
