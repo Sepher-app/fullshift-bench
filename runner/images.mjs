@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isCodeHost, isPlainHostName, normalizeHost } from './host-lists.mjs';
 
 export const GATE_IMAGE = 'fullshift-gate:latest';
 
@@ -52,6 +53,40 @@ export function checkDownloads(downloads) {
   });
 }
 
+export function checkHosts(hosts) {
+  if (hosts === undefined) return [];
+  if (!Array.isArray(hosts)) throw new Error('Hosts must be a list');
+  return hosts.map((h) => {
+    if (!isPlainHostName(h)) throw new Error(`Host not allowed: ${String(h)} (it must be a plain host name)`);
+    if (isCodeHost(h)) {
+      throw new Error(`Host ${h} is a code host: the finished change can be read there, so it is never let through`);
+    }
+    return normalizeHost(h);
+  });
+}
+
+const PLAIN_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+export function checkProduct(product) {
+  if (product === undefined) return null;
+  if (product === null || typeof product !== 'object' || Array.isArray(product)) throw new Error('Product must be an object');
+  const bad = (field, why) => { throw new Error(`Product ${field} ${why}, got ${field === 'key' ? 'that' : String(product[field])}`); };
+  if (typeof product.key !== 'string' || !/^[A-Z][A-Z0-9_]*$/.test(product.key)) bad('key', 'must be the name of an environment variable');
+  const pat = product.keyPattern;
+  if (typeof pat !== 'string' || !pat.startsWith('^') || !pat.endsWith('$')) bad('keyPattern', 'must start with ^ and end with $');
+  try { new RegExp(pat); } catch { bad('keyPattern', 'must be a valid pattern'); }
+  if (typeof product.url !== 'string' || !/^https:\/\/[^\s/]+\/(?:\S*\/)?$/.test(product.url)) bad('url', 'must be an https:// folder address ending in /');
+  for (const arch of ['x64', 'arm64']) {
+    const f = product[arch];
+    if (typeof f !== 'string' || !PLAIN_FILE.test(f) || f.includes('..')) bad(arch, 'must be a plain file name');
+  }
+  if (typeof product.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(product.version)) bad('version', 'must be x.y.z');
+  if (typeof product.into !== 'string' || !DOWNLOAD_FOLDER.test(product.into) || product.into.split('/').some((p) => p === '.' || p === '..')) {
+    bad('into', 'must be a folder under /opt');
+  }
+  return { arm64: product.arm64, into: product.into, key: product.key, keyPattern: product.keyPattern, url: product.url, version: product.version, x64: product.x64 };
+}
+
 export function toolTag(dockerfileText, packages = [], downloads = []) {
   const list = checkPackages(packages);
   const dl = checkDownloads(downloads);
@@ -66,6 +101,8 @@ export async function imagesForRun(connectorFile, { docker, root, onBuild, signa
   const mod = await import(pathToFileURL(connectorFile).href);
   const packages = checkPackages((mod.default ?? mod).packages);
   const downloads = checkDownloads((mod.default ?? mod).downloads);
+  checkHosts((mod.default ?? mod).hosts);
+  checkProduct((mod.default ?? mod).product);
   const toolFile =join(root, 'docker', 'tool.Dockerfile');
   const text = readFileSync(toolFile, 'utf8');
   const base = baseTag(text);
