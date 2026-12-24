@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { runOnce, TOOL_ID } from '../runner/run-once.mjs';
+import { createArgs, handOptions } from '../runner/docker.mjs';
 import { createPretendDocker } from './helpers/pretend-docker.mjs';
 import { startFakeModelMaker } from './helpers/fake-model-maker.mjs';
 
@@ -38,29 +39,27 @@ async function go(request, { platform, docker = createPretendDocker(), signal, t
 }
 
 const starts = (docker) => docker.calls.filter((c) => c.fn === 'startContainer');
-const chowns = (docker) => starts(docker).filter((c) => c.command[0] === '/usr/bin/chown');
+const chowns = (docker) => docker.calls.filter((c) => c.fn === 'handFolder');
 
-test('on Linux a short container hands /work to the tool before its container starts, and back to the person after', { timeout: 90000 }, async () => {
+test('on Linux /work is handed to the tool before its container starts, and back to the person after it is gone', { timeout: 90000 }, async () => {
   const { docker } = await go('finish', { platform: 'linux' });
-  const order = starts(docker).map((c) => (c.command[0] === '/usr/bin/chown' ? c.command[2] : c.name.replace(/^.*-/, '')));
-  const toolAt = order.indexOf('tool');
-  assert.deepEqual(order.slice(0, 3).filter((x) => x !== 'gate'), [`${TOOL_ID}:${TOOL_ID}`, 'tool']);
+  const at = (f) => docker.calls.findIndex(f);
   const [first, second] = chowns(docker);
-  assert.ok(toolAt > order.indexOf(`${TOOL_ID}:${TOOL_ID}`));
-  assert.equal(second.command[2], `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`);
-  assert.ok(docker.calls.findIndex((c) => c === second) > docker.calls.findIndex((c) => c.fn === 'kill' && c.name.endsWith('-tool')));
-  for (const c of [first, second]) {
-    assert.deepEqual(c.command.slice(0, 2), ['/usr/bin/chown', '-hR']);
-    assert.equal(c.command[3], '/work');
-    assert.equal(c.user, 'root');
-    assert.deepEqual([...c.capAdd].sort(), ['CHOWN', 'DAC_READ_SEARCH']);
-    assert.deepEqual(c.networks, ['none']);
-    assert.deepEqual(c.env, {});
-    assert.equal(c.workdir, '/');
-    assert.equal(c.mounts.length, 1);
-    assert.equal(c.mounts[0].target, '/work');
-    assert.equal(c.image, images.tool);
-  }
+  assert.equal(chowns(docker).length, 2);
+  assert.deepEqual([first.uid, first.gid], [TOOL_ID, TOOL_ID]);
+  assert.deepEqual([second.uid, second.gid], [process.getuid?.() ?? 0, process.getgid?.() ?? 0]);
+  assert.equal(first.folder, second.folder);
+  assert.ok(at((c) => c === first) < at((c) => c.fn === 'startContainer' && c.name.endsWith('-tool')));
+  assert.ok(at((c) => c === second) > at((c) => c.fn === 'kill' && c.name.endsWith('-tool')));
+});
+
+test('the short container runs only the fixed chown, as root with two powers, no network, no variables and only the folder', () => {
+  const o = handOptions({ runId: 'abcdef012345', name: 'fullshift-abcdef012345-chown-in', image: 'i', folder: '/f', uid: 1, gid: 2 });
+  assert.deepEqual(o.command, ['/usr/bin/chown', '-hR', '1:2', '/work']);
+  assert.deepEqual([o.user, o.workdir, o.networks, o.env], ['root', '/', ['none'], {}]);
+  assert.deepEqual(o.capAdd, ['CHOWN', 'DAC_READ_SEARCH']);
+  assert.deepEqual(o.mounts, [{ source: '/f', target: '/work' }]);
+  assert.ok(!createArgs(o).join(' ').includes('seccomp'), 'it got the settings of the walls');
 });
 
 test('on Windows and Mac no short container hands over the folder', { timeout: 90000 }, async () => {
@@ -99,16 +98,22 @@ test('when the tool\'s container cannot start, the folder still goes back to the
 
 test('a hand-over that ends with a code other than 0 ends the run in plain words before the tool starts', { timeout: 90000 }, async () => {
   const docker = createPretendDocker();
-  const real = docker.waitExit;
-  docker.waitExit = async (o) => (o.name.endsWith('-chown-in') ? 1 : real(o));
+  const real = docker.handFolder;
+  docker.handFolder = async (o) => {
+    if (o.name.endsWith('-chown-in')) throw new Error('The folder of the run could not be handed to ' + o.uid + ':' + o.gid + ' (chown ended with code 1).');
+    return real(o);
+  };
   await assert.rejects(go('finish', { platform: 'linux', docker }), /could not be handed to 64001:64001/);
   assert.equal(starts(docker).some((c) => c.name.endsWith('-tool')), false);
 });
 
 test('a failed hand-back is written in the record\'s reason and does not hide the first reason', { timeout: 90000 }, async () => {
   const docker = createPretendDocker();
-  const real = docker.waitExit;
-  docker.waitExit = async (o) => (o.name.endsWith('-chown-out') ? 1 : real(o));
+  const real = docker.handFolder;
+  docker.handFolder = async (o) => {
+    if (o.name.endsWith('-chown-out')) throw new Error('The folder of the run could not be handed to ' + o.uid + ':' + o.gid + ' (chown ended with code 1).');
+    return real(o);
+  };
   const { result } = await go('crash', { platform: 'linux', docker });
   assert.match(result.record.why, /stopped with an error/);
   assert.match(result.record.why, /handed back/);
