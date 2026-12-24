@@ -4,6 +4,7 @@ import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path';
 import * as runOnceModule from '../runner/run-once.mjs';
 import { runOnce } from '../runner/run-once.mjs';
+import { checkHandExit } from '../runner/docker.mjs';
 import { createPretendDocker } from './helpers/pretend-docker.mjs';
 import { startFakeModelMaker } from './helpers/fake-model-maker.mjs';
 
@@ -15,6 +16,11 @@ import { startFakeModelMaker } from './helpers/fake-model-maker.mjs';
 // in the order they run. The ids are 'setup' (one per job setup command), 'settings' (the connector's
 // files, only when hasFiles), 'box' (the box program), 'end-programs' and 'open-files' (the steps that
 // take the folder out). Every step names its user, 'fullshift' or 'root'.
+
+test('handing the folder over passes on code 0 and fails by name on any other code', () => {
+  assert.doesNotThrow(() => checkHandExit(0, { uid: 64001, gid: 64001 }));
+  assert.throws(() => checkHandExit(1, { uid: 64001, gid: 64001 }), /could not be handed to 64001:64001 \(chown ended with code 1\)/);
+});
 
 const KEY = 'sk-test-' + 'c'.repeat(24);
 const connector = resolve('test', 'stand-ins', 'box-tool.mjs');
